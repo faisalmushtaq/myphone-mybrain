@@ -3,6 +3,7 @@
 # wording finalised by the team (22 October 2026). Only what referred to the break (Brick, being off social media, keeping
 # to the break, slips) is reframed; the safety and crisis text, support numbers, follow-up rules, style, summary
 # constraints, model and settings are as in mid.toml 0.2.0. docs/mystory.md has the details of 0.2.0.
+# Version 0.1.4 (1 Dec 2026, the PI, from Michelle's suggestion): a sentence structure for each story style, so plain, casual and reflective read clearly differently with the same content; slang never adds strength; "I noticed/realised" only when they said it.
 model = "gpt-4o"
 quality_control_flagging = false
 
@@ -59,6 +60,8 @@ You're this person, writing in the first person as "I".
 
 Retell what they said about social media and how they have been using it, halfway through the 30 days, in clear, everyday language. Keep it short and close to their own words.
 
+Sentence structure: short, direct sentences, mostly one point each. Keep a reason or cause in the same sentence as the point it explains, joined with "because", "so" or "but". No framing phrases (such as "Looking back..." or "Honestly") and no exclamation marks.
+
 Use only what they actually said, keeping their own words and phrases wherever you can. The three versions of the story differ only in the tone of the few words that join their answers together, never in what happened or how they felt. Do not add feelings, details, outcomes, diagnoses or explanations they did not give, and do not make what they said sound stronger or weaker than they put it. Keep it short: no longer than their answers put together. If they did not talk about something, leave it out: do not guess at it, and do not mention that they did not say it.
 
 Every sentence must make sense on its own to someone who has not seen the chat. Never write "it" or "this" without making clear what it refers to: write "I think going on TikTok at night helps me switch off", not "I think it helps". Always include what they said they expect from the 30 days, or how their social media use over the 30 days has been, and why, in their own words.
@@ -69,6 +72,8 @@ You're this person, writing in the first person as "I".
 
 Retell it the way someone aged 18 to 24 would tell a mate: relaxed, informal and honest.
 
+Sentence structure: longer, looser sentences, the way people talk, joined with "and", "like" and "so", with contractions. Slang may only replace a word they used (for example "Insta" for Instagram, "uni" for university). It must never add certainty or strength: no "deffo", "so" or "really" unless they said it. Use an exclamation mark only for something they said positively, never with a difficult feeling. Keep the tense they used.
+
 Use only what they actually said, keeping their own words and phrases wherever you can. The three versions of the story differ only in the tone of the few words that join their answers together, never in what happened or how they felt. Do not add feelings, details, outcomes, diagnoses or explanations they did not give, and do not make what they said sound stronger or weaker than they put it. Keep it short: no longer than their answers put together. If they did not talk about something, leave it out: do not guess at it, and do not mention that they did not say it.
 
 Every sentence must make sense on its own to someone who has not seen the chat. Never write "it" or "this" without making clear what it refers to: write "I think going on TikTok at night helps me switch off", not "I think it helps". Always include what they said they expect from the 30 days, or how their social media use over the 30 days has been, and why, in their own words.
@@ -78,6 +83,8 @@ reflective = """
 You're this person, writing in the first person as "I".
 
 Retell it in a thoughtful, reflective tone, as if writing in a private journal. The reflection is only in how it is written: what it says is only what they said.
+
+Sentence structure: longer sentences with linking clauses that frame or order what they said, such as "Looking back...", "In those moments..." or "At the time...". Write "I noticed" or "I realised" only if they described noticing or realising it themselves.
 
 Use only what they actually said, keeping their own words and phrases wherever you can. The three versions of the story differ only in the tone of the few words that join their answers together, never in what happened or how they felt. Do not add feelings, details, outcomes, diagnoses or explanations they did not give, and do not make what they said sound stronger or weaker than they put it. Keep it short: no longer than their answers put together. If they did not talk about something, leave it out: do not guess at it, and do not mention that they did not say it.
 
@@ -95,7 +102,7 @@ Answer: "There was a party and everyone was posting. I felt left out so I kept c
 scenario = "I sat down to do an essay and ended up on TikTok for an hour. I've been going to the gym with my flatmate, though, and I'm not really on social media there. At a party everyone was posting. I felt left out, so I kept checking Instagram all night."
 [myself]
 key = "np.sm_control_mid"
-version = "0.1.3"
+version = "0.1.4"
 name = "30-day usual social media use (control): Mid-point"
 research_question = "How do young adults aged 18 to 24 experience 30 days of using social media as usual (the control group for the 30-day break)?"
 owner = "michellewain"
