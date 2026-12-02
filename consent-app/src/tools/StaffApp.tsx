@@ -12,11 +12,12 @@ import { Schools } from './staff/Schools';
 import { Times } from './staff/Times';
 import { Recruitment } from './staff/Recruitment';
 import { Usage } from './staff/Usage';
+import { ResearchData } from './staff/ResearchData';
 
 const KEY_STORE = 'mpmb-staff-key';
 /** The export runs every hour (five past); older than three hours means a run, or more, has failed. */
 const EXPORT_STALE_MS = 3 * 3_600_000;
-type Tab = 'schools-dashboard' | 'families' | 'schools' | 'opt-outs' | 'break-dashboard' | 'times' | 'bookings' | 'participants' | 'recruitment' | 'usage';
+type Tab = 'schools-dashboard' | 'families' | 'schools' | 'opt-outs' | 'schools-research' | 'break-dashboard' | 'times' | 'bookings' | 'participants' | 'recruitment' | 'break-research' | 'usage';
 type Area = 'schools' | 'break' | 'site';
 /**
  * The two studies kept apart (16 October 2026): the schools study (parents,
@@ -33,6 +34,7 @@ const AREAS: { id: Area; label: string; tabs: { id: Tab; label: string }[] }[] =
       { id: 'families', label: 'Families not finished' },
       { id: 'schools', label: 'School uploads' },
       { id: 'opt-outs', label: 'Opt-outs' },
+      { id: 'schools-research', label: 'Research data' },
     ],
   },
   {
@@ -44,6 +46,7 @@ const AREAS: { id: Area; label: string; tabs: { id: Tab; label: string }[] }[] =
       { id: 'bookings', label: 'Bookings' },
       { id: 'participants', label: 'Participants' },
       { id: 'recruitment', label: 'Recruitment' },
+      { id: 'break-research', label: 'Research data' },
     ],
   },
   { id: 'site', label: 'Website', tabs: [{ id: 'usage', label: 'Website use' }] },
@@ -231,6 +234,8 @@ export function StaffApp() {
         {tab === 'schools' && <Schools staff={staff} />}
         {tab === 'schools-dashboard' && <Dashboard staff={staff} study="schools" />}
         {tab === 'break-dashboard' && <Dashboard staff={staff} study="break" />}
+        {tab === 'schools-research' && <ResearchData staff={staff} study="schools" />}
+        {tab === 'break-research' && <ResearchData staff={staff} study="break" />}
         {tab === 'families' && <Families staff={staff} />}
         {tab === 'opt-outs' && <OptOuts staff={staff} />}
         {tab === 'usage' && <Usage staff={staff} />}
