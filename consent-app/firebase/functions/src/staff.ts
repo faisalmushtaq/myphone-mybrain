@@ -20,6 +20,7 @@ import { sendSms, smsReady, ukMobile } from './sms.js';
 import { isObj } from './validate.js';
 import { notifyWaitlist, readRecruitment, setRecruitment, waitingList } from './recruitment.js';
 import { usageSummary } from './usage.js';
+import { exportResearchDataset, getScreenshotDetail, listResearchCatalog, saveResearchEdits } from './researchData.js';
 
 /**
  * The research team's page (myphonemybrain.com/dashboard/; /staff/ until 20 November 2026), behind the
@@ -615,6 +616,32 @@ export const staffApi = onCall(callOptions, async (request) => {
         sms: mobile ? await sendSms(mobile, 'MyPhone/MyBrain: this is a test text from the dashboard. Reminders will arrive like this.') : null,
       };
     }
+    case 'research-catalog':
+      return listResearchCatalog(db, data.study);
+
+    case 'research-screenshot':
+      return getScreenshotDetail(db, {
+        study: data.study,
+        participantId: data.participantId,
+        sessionId: data.sessionId,
+        filename: data.filename,
+      });
+
+    case 'research-save':
+      return saveResearchEdits(db, uid, {
+        study: data.study,
+        participantId: data.participantId,
+        sessionId: data.sessionId,
+        filename: data.filename,
+        fields: data.fields,
+        notes: data.notes,
+      });
+
+    case 'research-export':
+      return exportResearchDataset(db, {
+        study: data.study,
+        participantId: data.participantId,
+      });
 
     default:
       throw bad('Unknown action.');
