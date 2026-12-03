@@ -4916,3 +4916,96 @@ button.mpmb-link__stat { cursor: pointer; }
   width: 100%;
   max-width: none;
 }
+
+/* ── Searchable Participant Combobox & Multi-Subject Export Picker ─────── */
+.mpmb-rdata__combo {
+  position: relative;
+  min-width: 15rem;
+}
+.mpmb-rdata__combo-box {
+  display: flex;
+  align-items: stretch;
+}
+.mpmb-rdata__combo-input {
+  border-right: 0;
+  padding-right: 0.4rem;
+}
+.mpmb-rdata__combo-toggle {
+  padding: 0 0.65rem;
+  border: 2px solid var(--mpb-ink);
+  background: var(--mpb-paper);
+  color: var(--mpb-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.mpmb-rdata__combo-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 16rem;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0.25rem 0;
+  background: var(--mpb-paper);
+  border: 2px solid var(--mpb-ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+.mpmb-rdata__combo-option {
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.mpmb-rdata__combo-option:hover,
+.mpmb-rdata__combo-option.is-selected {
+  background: #eef7f7;
+  font-weight: 700;
+}
+.mpmb-rdata__combo-empty {
+  padding: 0.5rem 0.7rem;
+  color: var(--mpb-muted);
+  font-size: 0.9rem;
+}
+.mpmb-rdata__export-picker {
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.85rem;
+  border: 1px solid var(--mpb-line);
+  background: #f9fafb;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.mpmb-rdata__export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.4rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  padding-top: 0.25rem;
+}
+.mpmb-rdata__export-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--mpb-line);
+  background: var(--mpb-paper);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.mpmb-rdata__export-chip.is-checked {
+  border-color: var(--mpb-teal);
+  background: #eef7f7;
+  font-weight: 700;
+}

@@ -1,3 +1,4 @@
+import { ImageAnnotatorClient } from '@google-cloud/vision';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -31,6 +32,8 @@ export interface ScreenshotDetail extends ScreenshotMeta {
   signedUrl: string;
   signedUrlExpiresAt: string;
   hasExtractedData: boolean;
+  ocrEngine: string;
+  qualitySummary: Record<string, string>;
   extractedSummary: Record<string, string>;
   fields: ResearchFieldEntry[];
   notes: string;
@@ -44,10 +47,18 @@ const STUDY_ROOT: Record<ResearchStudy, string> = {
 
 const PARTICIPANT_RE = /^sub-[A-Za-z0-9]{1,32}$/;
 const SESSION_RE = /^ses-[A-Za-z0-9]{1,20}$/;
-const SCREENSHOT_FILE_RE = /^sub-[A-Za-z0-9]{1,32}_ses-[A-Za-z0-9]{1,20}_(?:task-[a-z0-9]+_)?run-\d{2}_screenshot\.(?:png|jpe?g)$/i;
+const SCREENSHOT_FILE_RE =
+  /^sub-[A-Za-z0-9]{1,32}_ses-[A-Za-z0-9]{1,20}_(?:task-[a-z0-9]+_)?run-\d{2}_screenshot\.(?:png|jpe?g)$/i;
 
 const EDIT_COLLECTION = 'researchDataEdits';
+const OCR_CACHE_COLLECTION = 'researchDataOcrCache';
 const SIGNED_URL_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+let visionClient: ImageAnnotatorClient | null = null;
+function getVisionClient(): ImageAnnotatorClient {
+  visionClient ??= new ImageAnnotatorClient({ apiEndpoint: 'eu-vision.googleapis.com' });
+  return visionClient;
+}
 
 export function parseStudy(v: unknown): ResearchStudy {
   if (v === 'schools' || v === 'break') return v;
@@ -81,14 +92,18 @@ export function validateScreenshotFilename(v: unknown, participantId: string, se
   return v;
 }
 
-function editDocId(study: ResearchStudy, participantId: string, sessionId: string, filename: string): string {
+function docKey(study: ResearchStudy, participantId: string, sessionId: string, filename: string): string {
   return `${study}__${participantId}__${sessionId}__${filename}`;
 }
 
 function safeObjectPath(study: ResearchStudy, participantId: string, sessionId: string, filename: string): string {
   const root = STUDY_ROOT[study];
   const fullPath = `${root}/sourcedata/${participantId}/${sessionId}/${filename}`;
-  if (fullPath.includes('/identifying/') || fullPath.includes('/signatures/') || !fullPath.startsWith(`${root}/sourcedata/`)) {
+  if (
+    fullPath.includes('/identifying/') ||
+    fullPath.includes('/signatures/') ||
+    !fullPath.startsWith(`${root}/sourcedata/`)
+  ) {
     throw new HttpsError('permission-denied', 'Access to restricted paths is blocked.');
   }
   return fullPath;
@@ -109,13 +124,14 @@ function parseTsv(tsvText: string): Record<string, string>[] {
   });
 }
 
-/** Reads the BIDS beh TSV for a session and extracts metadata/OCR rows keyed by screenshot filename. */
-async function readSessionBehRows(study: ResearchStudy, participantId: string, sessionId: string): Promise<ReturnType<typeof parseTsv> extends Array<infer R> ? Map<string, R> : never> {
+type BehRowMap = Map<string, Record<string, string>>;
+
+async function readSessionBehRows(study: ResearchStudy, participantId: string, sessionId: string): Promise<BehRowMap> {
   const bucket = getStorage().bucket(exportBucketName());
   const root = STUDY_ROOT[study];
   const taskName = study === 'schools' ? 'screentime' : 'donation';
   const behPath = `${root}/${participantId}/${sessionId}/beh/${participantId}_${sessionId}_task-${taskName}_beh.tsv`;
-  const byFile = new Map<string, Record<string, string>>();
+  const byFile: BehRowMap = new Map();
   try {
     const [buf] = await bucket.file(behPath).download();
     const rows = parseTsv(buf.toString('utf8'));
@@ -126,53 +142,216 @@ async function readSessionBehRows(study: ResearchStudy, participantId: string, s
       }
     }
   } catch {
-    // Missing or unreadable beh.tsv is handled gracefully as unavailable extracted data.
+    // Missing beh.tsv is handled gracefully.
   }
   return byFile;
 }
 
-/** Converts BIDS beh row columns into initial extracted key/value fields (excluding internal hashes/paths). */
-function extractedFieldsFromBehRow(row: Record<string, string> | undefined): {
-  hasExtractedData: boolean;
-  summary: Record<string, string>;
-  fields: ResearchFieldEntry[];
-} {
-  if (!row) {
-    return { hasExtractedData: false, summary: {}, fields: [] };
-  }
+function qualitySummaryFromBehRow(row: Record<string, string> | undefined): Record<string, string> {
+  if (!row) return {};
   const summary: Record<string, string> = {};
-  const fields: ResearchFieldEntry[] = [];
-
-  const interestingKeys: [string, string][] = [
+  const keys: [string, string][] = [
     ['verdict', 'Quality Verdict'],
     ['apps_visible', 'Apps Visible'],
     ['looks_like_screen', 'Looks Like Screen'],
-    ['checked_with_vision', 'Vision OCR Checked'],
-    ['terms_found', 'OCR Terms Found'],
-    ['platforms', 'Detected Platforms'],
-    ['categories', 'Detected Categories'],
+    ['checked_with_vision', 'Initial Vision Check'],
+    ['terms_found', 'Detected Terms'],
     ['reasons', 'Quality Notes'],
   ];
-
-  for (const [col, label] of interestingKeys) {
+  for (const [col, label] of keys) {
     const val = row[col];
-    if (val && val !== 'n/a') {
-      summary[label] = val;
-      fields.push({
-        id: `ext_${col}`,
-        key: label,
-        value: val,
-        originalValue: val,
-        source: 'extracted',
-      });
+    if (val && val !== 'n/a') summary[label] = val;
+  }
+  return summary;
+}
+
+const DURATION_TOKEN_RE = /\b(?:\d{1,2}\s*(?:h|hr|hrs|hour|hours)\s*\d{0,2}\s*(?:m|min|mins|minutes)?|\d{1,3}\s*(?:m|min|mins|minutes)|\d{1,2}:\d{2})\b/i;
+
+const UI_NOISE_RE =
+  /^(?:screen\s*time|digital\s*wellbeing|digital\s*well-?being|today|yesterday|this\s*week|last\s*7\s*days|last\s*week|most\s*used|show\s*categories|show\s*apps|see\s*all\s*activity|see\s*all\s*app.*|app\s*limits|downtime|dashboard|settings|back|edit|all\s*apps|updated\s*today.*|\d{1,2}:\d{2}\s*(?:am|pm)?|\d+%)$/i;
+
+/** Parses raw OCR text from iOS Screen Time / Android Digital Wellbeing screenshots into structured fields. */
+export function parseScreenTimeText(rawText: string): ResearchFieldEntry[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[›>»•|]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const fields: ResearchFieldEntry[] = [];
+  const seenKeys = new Set<string>();
+  const pushField = (id: string, key: string, value: string) => {
+    const cleanKey = key.trim();
+    const cleanVal = value.trim();
+    if (!cleanKey || !cleanVal) return;
+    const norm = `${cleanKey.toLowerCase()}::${cleanVal.toLowerCase()}`;
+    if (seenKeys.has(norm)) return;
+    seenKeys.add(norm);
+    fields.push({
+      id,
+      key: cleanKey,
+      value: cleanVal,
+      originalValue: cleanVal,
+      source: 'extracted',
+    });
+  };
+
+  let appIndex = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    const next = lines[i + 1] ?? '';
+    const prev = i > 0 ? lines[i - 1]! : '';
+
+    // 1. Daily Average
+    if (/daily\s*average|daily\s*total/i.test(line)) {
+      const m = line.match(DURATION_TOKEN_RE) ?? next.match(DURATION_TOKEN_RE);
+      if (m) {
+        pushField('ocr_daily_avg', 'Daily Average', m[0].trim());
+        continue;
+      }
+    }
+
+    // 2. Total Screen Time
+    if (/total\s*screen\s*time|time\s*on\s*screen|screen\s*time/i.test(line)) {
+      const m = line.match(DURATION_TOKEN_RE) ?? next.match(DURATION_TOKEN_RE);
+      if (m) {
+        pushField('ocr_total_time', 'Total Screen Time', m[0].trim());
+        continue;
+      }
+    }
+
+    // 3. Pickups / Unlocks
+    if (/pickups|unlocks/i.test(line)) {
+      const num = line.match(/\b(\d{1,4})\b/) ?? next.match(/\b(\d{1,4})\b/) ?? prev.match(/\b(\d{1,4})\b/);
+      if (num) {
+        const label = /unlocks/i.test(line) ? 'Unlocks' : 'Pickups';
+        pushField(`ocr_${label.toLowerCase()}`, label, num[1]!);
+        continue;
+      }
+    }
+
+    // 4. Notifications
+    if (/notifications/i.test(line)) {
+      const num = line.match(/\b(\d{1,5})\b/) ?? next.match(/\b(\d{1,5})\b/) ?? prev.match(/\b(\d{1,5})\b/);
+      if (num) {
+        pushField('ocr_notifications', 'Notifications', num[1]!);
+        continue;
+      }
+    }
+
+    // 5. Same-line "App or Category Name + Duration" (e.g. "Social 4h 05m", "Instagram 1h 20m", "Games 2h 40m")
+    const durMatch = line.match(DURATION_TOKEN_RE);
+    if (durMatch && durMatch.index !== undefined) {
+      const duration = durMatch[0].trim();
+      const before = line.slice(0, durMatch.index).trim().replace(/[-–:]+$/, '').trim();
+      const after = line.slice(durMatch.index + durMatch[0].length).trim();
+
+      if (before && before.length >= 2 && !UI_NOISE_RE.test(before) && !/^\d+$/.test(before)) {
+        // Check if this is the top headline total right below "Screen Time"
+        if (fields.length === 0 && /screen\s*time|today|this\s*week|last\s*7\s*days/i.test(prev)) {
+          pushField('ocr_total_time', 'Total Screen Time', duration);
+        } else {
+          appIndex += 1;
+          pushField(`ocr_app_${appIndex}`, before, duration);
+        }
+        continue;
+      }
+
+      // 6. Duration-only line where app/category name is on the previous or next line
+      if (!before && !after) {
+        if (/screen\s*time|today|this\s*week|last\s*7\s*days/i.test(prev) && !seenKeys.has(`total screen time::${duration.toLowerCase()}`)) {
+          pushField('ocr_total_time', 'Total Screen Time', duration);
+          continue;
+        }
+        if (prev && prev.length >= 2 && !UI_NOISE_RE.test(prev) && !DURATION_TOKEN_RE.test(prev) && !/^\d+$/.test(prev)) {
+          appIndex += 1;
+          pushField(`ocr_app_${appIndex}`, prev, duration);
+          continue;
+        }
+        if (next && next.length >= 2 && !UI_NOISE_RE.test(next) && !DURATION_TOKEN_RE.test(next) && !/^\d+$/.test(next)) {
+          appIndex += 1;
+          pushField(`ocr_app_${appIndex}`, next, duration);
+          i += 1;
+          continue;
+        }
+      }
     }
   }
 
-  return {
-    hasExtractedData: fields.length > 0,
-    summary,
-    fields,
-  };
+  return fields;
+}
+
+/** Extracts screen-time text via Cloud Vision (with Firestore caching) and parses structured fields. */
+async function extractScreenshotOcr(
+  db: Firestore,
+  params: {
+    study: ResearchStudy;
+    participantId: string;
+    sessionId: string;
+    filename: string;
+    objectPath: string;
+    forceReextract?: boolean;
+  },
+): Promise<{ fields: ResearchFieldEntry[]; ocrEngine: string; rawText: string }> {
+  const id = docKey(params.study, params.participantId, params.sessionId, params.filename);
+  const cacheRef = db.collection(OCR_CACHE_COLLECTION).doc(id);
+
+  if (!params.forceReextract) {
+    const cached = await cacheRef.get();
+    if (cached.exists) {
+      const d = cached.data()!;
+      const rawText = typeof d.rawText === 'string' ? d.rawText : '';
+      const storedFields = Array.isArray(d.fields)
+        ? (d.fields as ResearchFieldEntry[])
+        : parseScreenTimeText(rawText);
+      return {
+        fields: storedFields,
+        ocrEngine: typeof d.ocrEngine === 'string' ? d.ocrEngine : 'cached-vision',
+        rawText,
+      };
+    }
+  }
+
+  // Skip external Vision API in local emulator unless explicitly enabled
+  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.MPMB_VISION !== 'true') {
+    return {
+      fields: [],
+      ocrEngine: 'emulator-skipped',
+      rawText: '',
+    };
+  }
+
+  try {
+    const bucket = getStorage().bucket(exportBucketName());
+    const [imageBytes] = await bucket.file(params.objectPath).download();
+    const [result] = await getVisionClient().textDetection({ image: { content: imageBytes } });
+    const rawText = result.fullTextAnnotation?.text ?? result.textAnnotations?.[0]?.description ?? '';
+    const fields = parseScreenTimeText(rawText);
+
+    await cacheRef.set({
+      study: params.study,
+      participantId: params.participantId,
+      sessionId: params.sessionId,
+      filename: params.filename,
+      rawText: rawText.slice(0, 15000),
+      fields,
+      ocrEngine: 'google-cloud-vision',
+      extractedAt: FieldValue.serverTimestamp(),
+      extractedAtIso: new Date().toISOString(),
+    });
+
+    return {
+      fields,
+      ocrEngine: 'google-cloud-vision',
+      rawText,
+    };
+  } catch {
+    return {
+      fields: [],
+      ocrEngine: 'vision-unavailable',
+      rawText: '',
+    };
+  }
 }
 
 /** Lists all participants and their sessions that have screenshot files in donations/sourcedata/. */
@@ -190,16 +369,15 @@ export async function listResearchCatalog(db: Firestore, studyInput: unknown) {
   for (const file of files) {
     const rel = file.name.slice(prefix.length);
     const parts = rel.split('/');
-    // Expected: sub-XXXXX / ses-YY / filename.png
     if (parts.length !== 3) continue;
     const [participantId, sessionId, filename] = parts;
     if (!participantId || !sessionId || !filename) continue;
     if (!PARTICIPANT_RE.test(participantId) || !SESSION_RE.test(sessionId)) continue;
-    if (!SCREENSHOT_FILE_RE.test(filename)) continue; // Excludes .zip, .json, .tsv, and non-screenshot files
+    if (!SCREENSHOT_FILE_RE.test(filename)) continue;
 
     const runMatch = filename.match(/_run-(\d{2})_screenshot\./i);
-    const docId = editDocId(study, participantId, sessionId, filename);
-    const savedEdit = editsByDocId.get(docId);
+    const id = docKey(study, participantId, sessionId, filename);
+    const savedEdit = editsByDocId.get(id);
     const savedFields = Array.isArray(savedEdit?.fields) ? (savedEdit.fields as ResearchFieldEntry[]) : [];
     const editedCount = savedFields.filter((f) => f.source === 'researcher' || f.value !== f.originalValue).length;
 
@@ -244,15 +422,16 @@ export async function listResearchCatalog(db: Firestore, studyInput: unknown) {
   return { study, participants };
 }
 
-/** Fetches a single screenshot's 5-minute signed URL, original BIDS extracted fields, and persisted researcher edits. */
+/** Fetches a single screenshot's 5-minute signed URL, OCR-extracted screen-time fields, and persisted researcher edits. */
 export async function getScreenshotDetail(
   db: Firestore,
-  params: { study: unknown; participantId: unknown; sessionId: unknown; filename: unknown },
+  params: { study: unknown; participantId: unknown; sessionId: unknown; filename: unknown; reextract?: unknown },
 ): Promise<ScreenshotDetail> {
   const study = parseStudy(params.study);
   const participantId = validateParticipantId(params.participantId);
   const sessionId = validateSessionId(params.sessionId);
   const filename = validateScreenshotFilename(params.filename, participantId, sessionId);
+  const forceReextract = params.reextract === true;
 
   const objectPath = safeObjectPath(study, participantId, sessionId, filename);
   const bucket = getStorage().bucket(exportBucketName());
@@ -265,7 +444,8 @@ export async function getScreenshotDetail(
 
   const expiresAtMs = Date.now() + SIGNED_URL_TTL_MS;
   const emulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
-  const [[metadata], [signedUrl], behRows, editSnap] = await Promise.all([
+
+  const [[metadata], [signedUrl], behRows, ocrResult, editSnap] = await Promise.all([
     file.getMetadata(),
     emulatorHost
       ? Promise.resolve([`http://${emulatorHost}/v0/b/${bucket.name}/o/${encodeURIComponent(objectPath)}?alt=media`])
@@ -275,14 +455,20 @@ export async function getScreenshotDetail(
           expires: expiresAtMs,
         }),
     readSessionBehRows(study, participantId, sessionId),
-    db.collection(EDIT_COLLECTION).doc(editDocId(study, participantId, sessionId, filename)).get(),
+    extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath, forceReextract }),
+    db.collection(EDIT_COLLECTION).doc(docKey(study, participantId, sessionId, filename)).get(),
   ]);
 
-  const extracted = extractedFieldsFromBehRow(behRows.get(filename));
+  const qualitySummary = qualitySummaryFromBehRow(behRows.get(filename));
   const saved = editSnap.exists ? editSnap.data() : undefined;
 
-  let fields: ResearchFieldEntry[] = extracted.fields;
-  if (saved && Array.isArray(saved.fields)) {
+  const extractedSummary: Record<string, string> = {};
+  for (const f of ocrResult.fields) {
+    extractedSummary[f.key] = f.value;
+  }
+
+  let fields: ResearchFieldEntry[] = ocrResult.fields;
+  if (!forceReextract && saved && Array.isArray(saved.fields)) {
     fields = (saved.fields as ResearchFieldEntry[]).map((f, idx) => ({
       id: typeof f.id === 'string' && f.id ? f.id : `field_${idx}`,
       key: typeof f.key === 'string' ? f.key : '',
@@ -305,8 +491,10 @@ export async function getScreenshotDetail(
     updatedAt: typeof metadata?.updated === 'string' ? metadata.updated : null,
     signedUrl,
     signedUrlExpiresAt: new Date(expiresAtMs).toISOString(),
-    hasExtractedData: extracted.hasExtractedData,
-    extractedSummary: extracted.summary,
+    hasExtractedData: ocrResult.fields.length > 0,
+    ocrEngine: ocrResult.ocrEngine,
+    qualitySummary,
+    extractedSummary,
     fields,
     notes: typeof saved?.notes === 'string' ? saved.notes : '',
     hasEdits: Boolean(saved),
@@ -316,7 +504,7 @@ export async function getScreenshotDetail(
   };
 }
 
-/** Saves researcher-edited fields and notes separately from original BIDS/OCR records. */
+/** Saves researcher-edited fields and notes separately from original OCR records. */
 export async function saveResearchEdits(
   db: Firestore,
   uid: string,
@@ -334,7 +522,6 @@ export async function saveResearchEdits(
   const sessionId = validateSessionId(params.sessionId);
   const filename = validateScreenshotFilename(params.filename, participantId, sessionId);
 
-  // Verify target exists in safe donations/sourcedata path before saving edits.
   const objectPath = safeObjectPath(study, participantId, sessionId, filename);
   const [exists] = await getStorage().bucket(exportBucketName()).file(objectPath).exists();
   if (!exists) {
@@ -367,12 +554,15 @@ export async function saveResearchEdits(
   });
 
   const notes = typeof params.notes === 'string' ? params.notes.trim().slice(0, 2000) : '';
-  const behRows = await readSessionBehRows(study, participantId, sessionId);
-  const originalExtracted = extractedFieldsFromBehRow(behRows.get(filename)).summary;
+  const ocrResult = await extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath });
+  const originalExtracted: Record<string, string> = {};
+  for (const f of ocrResult.fields) {
+    originalExtracted[f.key] = f.value;
+  }
 
   const nowIso = new Date().toISOString();
-  const docId = editDocId(study, participantId, sessionId, filename);
-  await db.collection(EDIT_COLLECTION).doc(docId).set(
+  const id = docKey(study, participantId, sessionId, filename);
+  await db.collection(EDIT_COLLECTION).doc(id).set(
     {
       study,
       participantId,
@@ -396,20 +586,34 @@ export async function saveResearchEdits(
   };
 }
 
-/** Returns merged extracted + researcher-corrected rows for study-wide or participant-scoped CSV/JSON export. */
+/** Returns merged OCR-extracted + researcher-corrected rows for study-wide, custom-subset, or single-participant export. */
 export async function exportResearchDataset(
   db: Firestore,
-  params: { study: unknown; participantId?: unknown },
+  params: { study: unknown; participantId?: unknown; participantIds?: unknown },
 ) {
   const study = parseStudy(params.study);
-  const filterParticipant = params.participantId ? validateParticipantId(params.participantId) : null;
 
-  const catalog = await listResearchCatalog(db, study);
-  const editSnap = await db.collection(EDIT_COLLECTION).where('study', '==', study).get();
+  let selectedSet: Set<string> | null = null;
+  if (Array.isArray(params.participantIds) && params.participantIds.length > 0) {
+    if (params.participantIds.length > 1000) {
+      throw new HttpsError('invalid-argument', 'Too many participants selected.');
+    }
+    selectedSet = new Set(params.participantIds.map((id) => validateParticipantId(id)));
+  } else if (params.participantId) {
+    selectedSet = new Set([validateParticipantId(params.participantId)]);
+  }
+
+  const [catalog, editSnap, ocrSnap] = await Promise.all([
+    listResearchCatalog(db, study),
+    db.collection(EDIT_COLLECTION).where('study', '==', study).get(),
+    db.collection(OCR_CACHE_COLLECTION).where('study', '==', study).get(),
+  ]);
+
   const editsByDocId = new Map(editSnap.docs.map((d) => [d.id, d.data()]));
+  const ocrByDocId = new Map(ocrSnap.docs.map((d) => [d.id, d.data()]));
 
-  const targetParticipants = filterParticipant
-    ? catalog.participants.filter((p) => p.participantId === filterParticipant)
+  const targetParticipants = selectedSet
+    ? catalog.participants.filter((p) => selectedSet!.has(p.participantId))
     : catalog.participants;
 
   const records: {
@@ -428,15 +632,21 @@ export async function exportResearchDataset(
 
   for (const p of targetParticipants) {
     for (const s of p.sessions) {
-      const behRows = await readSessionBehRows(study, p.participantId, s.sessionId);
       for (const shot of s.screenshots) {
-        const extracted = extractedFieldsFromBehRow(behRows.get(shot.filename));
-        const saved = editsByDocId.get(editDocId(study, p.participantId, s.sessionId, shot.filename));
+        const id = docKey(study, p.participantId, s.sessionId, shot.filename);
+        const saved = editsByDocId.get(id);
+        const cachedOcr = ocrByDocId.get(id);
+        const ocrFields: ResearchFieldEntry[] = Array.isArray(cachedOcr?.fields)
+          ? (cachedOcr.fields as ResearchFieldEntry[])
+          : [];
+
+        const extractedMap: Record<string, string> = {};
+        for (const f of ocrFields) {
+          if (f.key) extractedMap[f.key] = f.value;
+        }
 
         const fields: ResearchFieldEntry[] =
-          saved && Array.isArray(saved.fields)
-            ? (saved.fields as ResearchFieldEntry[])
-            : extracted.fields;
+          saved && Array.isArray(saved.fields) ? (saved.fields as ResearchFieldEntry[]) : ocrFields;
 
         const correctedMap: Record<string, string> = {};
         for (const f of fields) {
@@ -452,7 +662,7 @@ export async function exportResearchDataset(
           has_researcher_edits: Boolean(saved),
           last_edited_at: typeof saved?.updatedAtIso === 'string' ? saved.updatedAtIso : null,
           notes: typeof saved?.notes === 'string' ? saved.notes : '',
-          extracted_fields: extracted.summary,
+          extracted_fields: extractedMap,
           corrected_fields: correctedMap,
           fields,
         });
@@ -463,8 +673,8 @@ export async function exportResearchDataset(
   return {
     exportedAt: new Date().toISOString(),
     study,
-    scope: filterParticipant ? 'participant' : 'all',
-    participantId: filterParticipant,
+    scope: selectedSet ? (selectedSet.size === 1 ? 'participant' : 'custom') : 'all',
+    participantIds: selectedSet ? Array.from(selectedSet) : null,
     records,
   };
 }

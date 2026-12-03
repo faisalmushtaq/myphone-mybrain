@@ -48,6 +48,8 @@ interface ScreenshotDetail extends ScreenshotMeta {
   signedUrl: string;
   signedUrlExpiresAt: string;
   hasExtractedData: boolean;
+  ocrEngine: string;
+  qualitySummary: Record<string, string>;
   extractedSummary: Record<string, string>;
   fields: ResearchFieldEntry[];
   notes: string;
@@ -57,8 +59,8 @@ interface ScreenshotDetail extends ScreenshotMeta {
 interface ExportResponse {
   exportedAt: string;
   study: ResearchStudy;
-  scope: 'participant' | 'all';
-  participantId: string | null;
+  scope: 'participant' | 'custom' | 'all';
+  participantIds: string[] | null;
   records: {
     study: ResearchStudy;
     participant_id: string;
@@ -76,6 +78,8 @@ interface ExportResponse {
 
 const SUGGESTED_TEMPLATES = [
   'Total Screen Time',
+  'Daily Average',
+  'Pickups',
   'Most Used App',
   'App Name',
   'Usage Duration',
@@ -118,11 +122,16 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [selectedFilename, setSelectedFilename] = useState<string>('');
 
+  // Searchable Participant Combobox state
+  const [participantQuery, setParticipantQuery] = useState<string>('');
+  const [participantMenuOpen, setParticipantMenuOpen] = useState<boolean>(false);
+  const comboRef = useRef<HTMLDivElement | null>(null);
+
   const [detail, setDetail] = useState<ScreenshotDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Thumbnail signed URL cache (filename -> { url, expiresAt })
+  // Thumbnail signed URL cache
   const [thumbUrls, setThumbUrls] = useState<Record<string, { url: string; expiresAt: number }>>({});
 
   // Editable form state
@@ -132,11 +141,14 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
   const [saving, setSaving] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
 
-  // Image inspection zoom state
+  // Image inspection zoom state (unchanged)
   const [zoom, setZoom] = useState<'fit' | 1 | 1.5 | 2>('fit');
 
-  // Export state
-  const [exportScope, setExportScope] = useState<'participant' | 'all'>('participant');
+  // Export scope & custom multi-participant selection state
+  const [exportScope, setExportScope] = useState<'participant' | 'custom' | 'all'>('participant');
+  const [customExportIds, setCustomExportIds] = useState<string[]>([]);
+  const [exportPickerOpen, setExportPickerOpen] = useState<boolean>(false);
+  const [exportFilterQuery, setExportFilterQuery] = useState<string>('');
   const [exporting, setExporting] = useState(false);
 
   const idCounter = useRef(1);
@@ -144,6 +156,17 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     idCounter.current += 1;
     return `custom_${Date.now()}_${idCounter.current}`;
   };
+
+  // Close searchable participant dropdown when clicking outside
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (comboRef.current && !comboRef.current.contains(e.target as Node)) {
+        setParticipantMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, []);
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -155,9 +178,11 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         const firstP = res.participants[0]!;
         const firstS = firstP.sessions[0];
         const firstShot = firstS?.screenshots[0];
-        setSelectedParticipantId((prev) =>
-          res.participants.some((p) => p.participantId === prev) ? prev : firstP.participantId,
-        );
+        setSelectedParticipantId((prev) => {
+          const kept = res.participants.some((p) => p.participantId === prev) ? prev : firstP.participantId;
+          setParticipantQuery(kept);
+          return kept;
+        });
         if (firstS) {
           setSelectedSessionId((prev) => prev || firstS.sessionId);
         }
@@ -166,6 +191,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         }
       } else {
         setSelectedParticipantId('');
+        setParticipantQuery('');
         setSelectedSessionId('');
         setSelectedFilename('');
         setDetail(null);
@@ -180,14 +206,31 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
   useEffect(() => {
     setCatalog(null);
     setSelectedParticipantId('');
+    setParticipantQuery('');
     setSelectedSessionId('');
     setSelectedFilename('');
     setDetail(null);
     setThumbUrls({});
+    setCustomExportIds([]);
     setDirty(false);
     setSaveBanner(null);
     void loadCatalog();
   }, [study, loadCatalog]);
+
+  const filteredParticipants = useMemo(() => {
+    const list = catalog ?? [];
+    const q = participantQuery.trim().toLowerCase();
+    // If query matches the currently selected ID exactly, show full list so user can browse easily
+    if (!q || q === selectedParticipantId.toLowerCase()) return list;
+    return list.filter((p) => p.participantId.toLowerCase().includes(q));
+  }, [catalog, participantQuery, selectedParticipantId]);
+
+  const filteredExportParticipants = useMemo(() => {
+    const list = catalog ?? [];
+    const q = exportFilterQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((p) => p.participantId.toLowerCase().includes(q));
+  }, [catalog, exportFilterQuery]);
 
   const currentParticipant = useMemo(
     () => (catalog ?? []).find((p) => p.participantId === selectedParticipantId) ?? null,
@@ -209,9 +252,8 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     [sessionScreenshots, selectedFilename],
   );
 
-  // Load selected screenshot detail & 5-minute signed URL
   const loadScreenshot = useCallback(
-    async (participantId: string, sessionId: string, filename: string) => {
+    async (participantId: string, sessionId: string, filename: string, reextract = false) => {
       if (!participantId || !sessionId || !filename) return;
       setLoadingDetail(true);
       setDetailError(null);
@@ -222,11 +264,15 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
           participantId,
           sessionId,
           filename,
+          reextract,
         });
         setDetail(res);
         setFields(res.fields.map((f) => ({ ...f })));
         setNotes(res.notes ?? '');
-        setDirty(false);
+        setDirty(reextract);
+        if (reextract) {
+          setSaveBanner('Re-extracted screen-time fields from screenshot. Click Save Changes to persist.');
+        }
         setZoom('fit');
         setThumbUrls((prev) => ({
           ...prev,
@@ -246,11 +292,11 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
 
   useEffect(() => {
     if (selectedParticipantId && selectedSessionId && selectedFilename) {
-      void loadScreenshot(selectedParticipantId, selectedSessionId, selectedFilename);
+      void loadScreenshot(selectedParticipantId, selectedSessionId, selectedFilename, false);
     }
   }, [selectedParticipantId, selectedSessionId, selectedFilename, loadScreenshot]);
 
-  // Fetch 5-minute signed URLs for session thumbnails so researchers can visually browse
+  // Fetch 5-minute signed URLs for session thumbnails
   useEffect(() => {
     let cancelled = false;
     const fetchMissingThumbs = async () => {
@@ -275,7 +321,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             }));
           }
         } catch {
-          // Ignore individual thumbnail failures; active preview shows explicit errors.
+          // Ignore individual thumbnail failures
         }
       }
     };
@@ -293,8 +339,13 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
   };
 
   const handleSelectParticipant = (nextParticipantId: string) => {
+    setParticipantMenuOpen(false);
+    setParticipantQuery(nextParticipantId);
     if (nextParticipantId === selectedParticipantId) return;
-    if (!confirmNavigationIfDirty()) return;
+    if (!confirmNavigationIfDirty()) {
+      setParticipantQuery(selectedParticipantId);
+      return;
+    }
     const p = (catalog ?? []).find((x) => x.participantId === nextParticipantId);
     const firstSession = p?.sessions[0];
     const firstShot = firstSession?.screenshots[0];
@@ -379,7 +430,6 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             }
           : prev,
       );
-      // Update catalog badge counts locally without resetting selection
       setCatalog((prev) =>
         prev
           ? prev.map((p) => {
@@ -415,16 +465,36 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     }
   };
 
+  const toggleCustomExportId = (pid: string) => {
+    setCustomExportIds((prev) =>
+      prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid],
+    );
+  };
+
   const handleExport = async (format: 'csv' | 'json') => {
+    if (exportScope === 'custom' && customExportIds.length === 0) {
+      setDetailError('Select at least one participant in the custom export list first.');
+      return;
+    }
+
     setExporting(true);
     setDetailError(null);
     try {
-      const res = await staff.ask<ExportResponse>('research-export', {
-        study,
-        participantId: exportScope === 'participant' ? selectedParticipantId : undefined,
-      });
+      const payload: Record<string, unknown> = { study };
+      if (exportScope === 'participant') {
+        payload.participantId = selectedParticipantId;
+      } else if (exportScope === 'custom') {
+        payload.participantIds = customExportIds;
+      }
+
+      const res = await staff.ask<ExportResponse>('research-export', payload);
       const stamp = new Date().toISOString().slice(0, 10);
-      const scopeSlug = exportScope === 'participant' && selectedParticipantId ? selectedParticipantId : 'all';
+      const scopeSlug =
+        exportScope === 'participant' && selectedParticipantId
+          ? selectedParticipantId
+          : exportScope === 'custom'
+            ? `selected-${customExportIds.length}`
+            : 'all';
       const baseName = `${study}_research-data_${scopeSlug}_${stamp}`;
 
       if (format === 'json') {
@@ -432,7 +502,6 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         return;
       }
 
-      // Build unified CSV columns across all exported records
       const dynamicKeys = new Set<string>();
       for (const r of res.records) {
         Object.keys(r.extracted_fields).forEach((k) => dynamicKeys.add(k));
@@ -504,24 +573,74 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
 
   return (
     <div className="mpmb-tools__section mpmb-rdata">
-      {/* Top Study / Participant / Session Selector Bar */}
+      {/* Top Participant Search-Dropdown / Session / Custom Export Bar */}
       <div className="mpmb-card mpmb-rdata__toolbar">
         <div className="mpmb-rdata__selectors">
-          <label className="mpmb-rdata__select">
-            <span>Participant ({catalog.length})</span>
-            <select
-              className="mpmb-input"
-              value={selectedParticipantId}
-              onChange={(e) => handleSelectParticipant(e.target.value)}
-            >
-              {catalog.map((p) => (
-                <option key={p.participantId} value={p.participantId}>
-                  {p.participantId} ({p.screenshotCount} shots{p.editedScreenshots ? `, ${p.editedScreenshots} edited` : ''})
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* 1. Searchable Participant Dropdown (Combobox) */}
+          <div className="mpmb-rdata__select mpmb-rdata__combo" ref={comboRef}>
+            <label htmlFor="rdata-participant-search">Participant ({catalog.length})</label>
+            <div className="mpmb-rdata__combo-box">
+              <input
+                id="rdata-participant-search"
+                type="text"
+                className="mpmb-input mpmb-rdata__combo-input"
+                value={participantQuery}
+                placeholder="Search or select subject ID…"
+                autoComplete="off"
+                onFocus={() => setParticipantMenuOpen(true)}
+                onChange={(e) => {
+                  setParticipantQuery(e.target.value);
+                  setParticipantMenuOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setParticipantMenuOpen(false);
+                    setParticipantQuery(selectedParticipantId);
+                  } else if (e.key === 'Enter' && filteredParticipants.length > 0) {
+                    e.preventDefault();
+                    handleSelectParticipant(filteredParticipants[0]!.participantId);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="mpmb-rdata__combo-toggle"
+                aria-label="Toggle participant list"
+                aria-expanded={participantMenuOpen}
+                onClick={() => setParticipantMenuOpen((o) => !o)}
+              >
+                ▾
+              </button>
+            </div>
+            {participantMenuOpen && (
+              <ul className="mpmb-rdata__combo-menu" role="listbox" aria-label="Participants">
+                {filteredParticipants.length === 0 ? (
+                  <li className="mpmb-rdata__combo-empty">No matching participant ID</li>
+                ) : (
+                  filteredParticipants.map((p) => {
+                    const isSelected = p.participantId === selectedParticipantId;
+                    return (
+                      <li key={p.participantId} role="option" aria-selected={isSelected}>
+                        <button
+                          type="button"
+                          className={`mpmb-rdata__combo-option${isSelected ? ' is-selected' : ''}`}
+                          onClick={() => handleSelectParticipant(p.participantId)}
+                        >
+                          <span className="mpmb-mono">{p.participantId}</span>
+                          <span className="mpmb-hint">
+                            {p.screenshotCount} {p.screenshotCount === 1 ? 'shot' : 'shots'}
+                            {p.editedScreenshots ? ` · ${p.editedScreenshots} edited` : ''}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            )}
+          </div>
 
+          {/* Session Selector */}
           <label className="mpmb-rdata__select">
             <span>Session ({currentParticipant?.sessions.length ?? 0})</span>
             <select
@@ -531,25 +650,48 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             >
               {(currentParticipant?.sessions ?? []).map((s) => (
                 <option key={s.sessionId} value={s.sessionId}>
-                  {s.sessionId} ({s.screenshots.length} screenshots)
+                  {s.sessionId} ({s.screenshots.length} {s.screenshots.length === 1 ? 'screenshot' : 'screenshots'})
                 </option>
               ))}
             </select>
           </label>
         </div>
 
+        {/* 2. Flexible Multi-Participant Export Scope */}
         <div className="mpmb-rdata__export-bar">
           <label className="mpmb-rdata__select">
             <span>Export scope</span>
             <select
               className="mpmb-input"
               value={exportScope}
-              onChange={(e) => setExportScope(e.target.value as 'participant' | 'all')}
+              onChange={(e) => {
+                const next = e.target.value as 'participant' | 'custom' | 'all';
+                setExportScope(next);
+                if (next === 'custom') {
+                  setExportPickerOpen(true);
+                  if (customExportIds.length === 0 && selectedParticipantId) {
+                    setCustomExportIds([selectedParticipantId]);
+                  }
+                } else {
+                  setExportPickerOpen(false);
+                }
+              }}
             >
-              <option value="participant">Selected participant ({selectedParticipantId})</option>
+              <option value="participant">Current participant ({selectedParticipantId})</option>
+              <option value="custom">Custom selection ({customExportIds.length} selected)</option>
               <option value="all">All participants in study ({catalog.length})</option>
             </select>
           </label>
+
+          {exportScope === 'custom' && (
+            <Button
+              variant="secondary"
+              onClick={() => setExportPickerOpen((o) => !o)}
+            >
+              {exportPickerOpen ? 'Hide Selection' : `Choose Subjects (${customExportIds.length})`}
+            </Button>
+          )}
+
           <div className="mpmb-actions">
             <Button variant="secondary" loading={exporting} onClick={() => void handleExport('csv')}>
               Export CSV
@@ -559,6 +701,58 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             </Button>
           </div>
         </div>
+
+        {/* Multi-Select Subject Panel for Custom Export */}
+        {exportScope === 'custom' && exportPickerOpen && (
+          <div className="mpmb-rdata__export-picker">
+            <div className="mpmb-tools__bar">
+              <strong>Select subjects to include in export ({customExportIds.length} of {catalog.length} selected)</strong>
+              <div className="mpmb-actions">
+                <Button
+                  variant="link"
+                  onClick={() => setCustomExportIds(catalog.slice(0, 30).map((p) => p.participantId))}
+                >
+                  First 30
+                </Button>
+                <Button
+                  variant="link"
+                  onClick={() => setCustomExportIds(catalog.map((p) => p.participantId))}
+                >
+                  Select all ({catalog.length})
+                </Button>
+                <Button
+                  variant="link"
+                  onClick={() => setCustomExportIds([])}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+            <input
+              type="text"
+              className="mpmb-input"
+              placeholder="Filter subject IDs…"
+              value={exportFilterQuery}
+              onChange={(e) => setExportFilterQuery(e.target.value)}
+            />
+            <div className="mpmb-rdata__export-grid">
+              {filteredExportParticipants.map((p) => {
+                const checked = customExportIds.includes(p.participantId);
+                return (
+                  <label key={p.participantId} className={`mpmb-rdata__export-chip${checked ? ' is-checked' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCustomExportId(p.participantId)}
+                    />
+                    <span className="mpmb-mono">{p.participantId}</span>
+                    <span className="mpmb-hint">({p.screenshotCount})</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {detailError && (
@@ -569,7 +763,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
 
       {/* 50/50 Split-Screen Workspace */}
       <div className="mpmb-rdata__split">
-        {/* LEFT PANE: Screenshot Viewer */}
+        {/* LEFT PANE: Screenshot Viewer (Unchanged) */}
         <section className="mpmb-card mpmb-rdata__pane" aria-label="Screenshot preview">
           <div className="mpmb-tools__bar">
             <h2 className="mpmb-h3">Screenshot Preview</h2>
@@ -610,7 +804,6 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             )}
           </div>
 
-          {/* Thumbnail Strip */}
           {sessionScreenshots.length > 0 && (
             <div className="mpmb-rdata__thumbs" role="list" aria-label="Session screenshots">
               {sessionScreenshots.map((shot, idx) => {
@@ -661,17 +854,31 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
           </div>
         </section>
 
-        {/* RIGHT PANE: Extracted Information & Editable Form */}
+        {/* RIGHT PANE: Extracted Screen-Time Data & Editable Form */}
         <section className="mpmb-card mpmb-rdata__pane" aria-label="Extracted information">
           <div className="mpmb-tools__bar">
             <h2 className="mpmb-h3">Extracted Information</h2>
-            {dirty && <span className="mpmb-tag">Unsaved changes</span>}
+            <div className="mpmb-actions">
+              {dirty && <span className="mpmb-tag">Unsaved changes</span>}
+              {detail && (
+                <Button
+                  variant="link"
+                  disabled={loadingDetail}
+                  onClick={() => {
+                    if (!confirmNavigationIfDirty()) return;
+                    void loadScreenshot(detail.participantId, detail.sessionId, detail.filename, true);
+                  }}
+                >
+                  Re-run OCR
+                </Button>
+              )}
+            </div>
           </div>
 
-          {detail && !detail.hasExtractedData && (
+          {detail && !detail.hasExtractedData && fields.length === 0 && (
             <Callout tone="info">
               <p>
-                No structured app-usage OCR extraction is stored for this screenshot yet. You can record or correct values manually below and save them to the study dataset.
+                No screen-time text could be automatically extracted from this screenshot (engine: {detail.ocrEngine}). Add fields manually below or click <strong>Re-run OCR</strong>.
               </p>
             </Callout>
           )}
@@ -700,8 +907,8 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
             <table className="mpmb-table mpmb-rdata__table">
               <thead>
                 <tr>
-                  <th scope="col">Field</th>
-                  <th scope="col">Value</th>
+                  <th scope="col">Metric / App</th>
+                  <th scope="col">Extracted Value</th>
                   <th scope="col">Status</th>
                   <th scope="col">Action</th>
                 </tr>
@@ -710,7 +917,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
                 {fields.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="mpmb-hint">
-                      No fields recorded yet. Click "+ Add Field" or a quick-add button above to enter extracted values.
+                      No extracted items yet. Click "+ Add Field" or a quick-add button above to record screen-time values.
                     </td>
                   </tr>
                 ) : (
@@ -731,7 +938,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
                             className="mpmb-input mpmb-rdata__cell-input"
                             aria-label="Field name"
                             value={field.key}
-                            placeholder="e.g. App Name"
+                            placeholder="e.g. Total Screen Time or App Name"
                             onChange={(e) => handleFieldChange(field.id, 'key', e.target.value)}
                           />
                         </td>
@@ -741,11 +948,11 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
                             className="mpmb-input mpmb-rdata__cell-input"
                             aria-label={`Value for ${field.key || 'field'}`}
                             value={field.value}
-                            placeholder="Enter value"
+                            placeholder="e.g. 4h 05m"
                             onChange={(e) => handleFieldChange(field.id, 'value', e.target.value)}
                           />
                           {isModified && field.originalValue !== null && (
-                            <span className="mpmb-rdata__orig">Original: {field.originalValue}</span>
+                            <span className="mpmb-rdata__orig">Original OCR: {field.originalValue}</span>
                           )}
                         </td>
                         <td>
@@ -754,7 +961,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
                           ) : isModified ? (
                             <span className="mpmb-tag">Edited</span>
                           ) : (
-                            <span className="mpmb-hint">Extracted</span>
+                            <span className="mpmb-hint">OCR</span>
                           )}
                         </td>
                         <td>

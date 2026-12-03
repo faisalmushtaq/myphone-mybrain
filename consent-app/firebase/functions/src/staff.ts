@@ -625,6 +625,7 @@ export const staffApi = onCall(callOptions, async (request) => {
         participantId: data.participantId,
         sessionId: data.sessionId,
         filename: data.filename,
+        reextract: data.reextract,
       });
 
     case 'research-save':
@@ -641,6 +642,7 @@ export const staffApi = onCall(callOptions, async (request) => {
       return exportResearchDataset(db, {
         study: data.study,
         participantId: data.participantId,
+        participantIds: data.participantIds,
       });
 
     default:
