@@ -18,6 +18,8 @@ export const STALE_MS = 3 * 3600_000;
 export const REMIND_MS = 7 * 86_400_000;
 export const STOPPED = 'The hourly export and data check have stopped running';
 
+export const HELD = 'Many people’s screenshots have disappeared at once, so what the team recorded about them was kept';
+
 export interface AlertState {
   kinds: string[];
   sentAt: string | null;
@@ -54,10 +56,14 @@ export function healthAlert(report: Pick<HealthReport, 'checkedAt' | 'problems'>
 }
 
 export async function watchHealth(db: Firestore, now = new Date(), send: (m: { to: string; subject: string; text: string }) => Promise<MailOutcome> = sendMail): Promise<MailOutcome | 'nothing'> {
-  const [latest, stored, settings] = await Promise.all([db.collection('health').doc('latest').get(), db.collection('health').doc('alert').get(), db.collection('portalSettings').doc('issues').get()]);
+  const [latest, stored, settings, copies] = await Promise.all([db.collection('health').doc('latest').get(), db.collection('health').doc('alert').get(), db.collection('portalSettings').doc('issues').get(), db.collection('health').doc('researchCopies').get()]);
   const s = stored.data();
   const before: AlertState = { kinds: Array.isArray(s?.kinds) ? s.kinds.map(String) : [], sentAt: typeof s?.sentAt === 'string' ? s.sentAt : null };
-  const { alert, state } = healthAlert(latest.exists ? (latest.data() as HealthReport) : null, before, now);
+  const report = latest.exists ? (latest.data() as HealthReport) : null;
+  const held = Number(copies.data()?.held ?? 0);
+  // Held back by researchCopies.ts, for a person to look at.
+  const more: HealthReport['problems'] = held ? [{ area: 'uploads', what: HELD, action: 'Nothing was deleted. Tell the developer, who can see whether many people really withdrew at once.', count: held, examples: [] }] : [];
+  const { alert, state } = healthAlert(report && { checkedAt: report.checkedAt, problems: [...report.problems, ...more] }, before, now);
   if (!alert) {
     await stored.ref.set({ ...state, updatedAt: FieldValue.serverTimestamp() });
     return 'nothing';

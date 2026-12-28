@@ -45,7 +45,7 @@ export async function researchAction(db: Firestore, who: Researcher, action: str
       case 'research-screenshot':
         return getScreenshotDetail(db, { study: data.study, participantId: data.participantId, sessionId: data.sessionId, filename: data.filename, reextract: data.reextract });
       case 'research-save':
-        return saveResearchEdits(db, who, { study: data.study, participantId: data.participantId, sessionId: data.sessionId, filename: data.filename, fields: data.fields, notes: data.notes });
+        return saveResearchEdits(db, who, { study: data.study, participantId: data.participantId, sessionId: data.sessionId, filename: data.filename, fields: data.fields, notes: data.notes, version: data.version });
       case 'research-export':
         return exportResearchDataset(db, { study: data.study, participantId: data.participantId, participantIds: data.participantIds });
       default:

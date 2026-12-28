@@ -130,6 +130,43 @@ async function inner() {
     await call(pm, 'archive', { uid: uids['ash@example.org'] });
     await call(pm, 'restore', { uid: uids['ash@example.org'] });
     ok('archived then restored: they start again without it', (await db.collection('portalUsers').doc(uids['ash@example.org']).get()).data().researchData === false);
+    // Screenshots taken back, renumbered and deleted (researchCopies.ts), against real Firestore and Storage.
+    const { tidyResearchCopies } = await import(path.join(root, 'firebase/functions/lib/researchCopies.js'));
+    const bucket = getStorage().bucket(BUCKET);
+    const png = (await bucket.file(`schools/donations/sourcedata/sub-00001/ses-1/${file}`).download())[0];
+    const at = (n, r) => `schools/donations/sourcedata/sub-${n}/ses-1/sub-${n}_ses-1_run-0${r}_screenshot.png`;
+    const put = (n, r, original) => bucket.file(at(n, r)).save(png, { contentType: 'image/png', metadata: { metadata: { mpmbSource: original } } });
+    for (const r of ['A', 'B', 'C']) await bucket.file(`donations/p2/${r}`).save(png);
+    await Promise.all([put('00002', 1, 'donations/p2/A'), put('00002', 2, 'donations/p2/B'), put('00002', 3, 'donations/p2/C')]);
+    await call(pm, 'set-research-access', { uid: uids['rae@example.org'], on: true });
+    const shotNo = (r) => ({ study: 'schools', participantId: 'sub-00002', sessionId: 'ses-1', filename: at('00002', r).split('/').pop() });
+    const noteOf = async (r) => (await call(rae, 'research-screenshot', shotNo(r))).result?.notes;
+    const opened = (await call(rae, 'research-screenshot', shotNo(2))).result;
+    for (const [r, n] of [[1, 'about A'], [2, 'about B'], [3, 'about C']]) await call(rae, 'research-save', { ...shotNo(r), fields: [], notes: n });
+    // A is taken back: B is now run-01 and C run-02, exactly as the export renames them.
+    await bucket.file('donations/p2/A').delete();
+    const listing = async () => new Map((await bucket.getFiles({ prefix: 'schools/' }))[0].map((f) => [f.name, { name: f.name, metadata: f.metadata.metadata, updated: f.metadata.updated }]));
+    const was = await listing();
+    await Promise.all([put('00002', 1, 'donations/p2/B'), put('00002', 2, 'donations/p2/C'), bucket.file(at('00002', 3)).delete()]);
+    ok('before the clean-up, no correction shows on the wrong image', (await noteOf(1)) === '' && (await noteOf(2)) === '');
+    ok('a save for an image that has moved is refused', /moved since you opened it/.test((await call(rae, 'research-save', { ...shotNo(2), fields: [], notes: 'wrong image', version: opened.version })).error?.message ?? ''));
+    const there = async (p) => (await bucket.file(p).exists())[0];
+    const jobs = [{ source: 'donations/p2/B', target: at('00002', 1) }, { source: 'donations/p2/C', target: at('00002', 2) }];
+    const tidy = await tidyResearchCopies(db, jobs, was, there);
+    ok('each correction followed its image, and the taken-back one’s went', (await noteOf(1)) === 'about B' && (await noteOf(2)) === 'about C' && !JSON.stringify((await db.collection('researchDataEdits').get()).docs.map((d) => d.data())).includes('about A'), JSON.stringify(tidy));
+    ok('a correction the export cannot place is kept', JSON.stringify((await db.collection('researchDataEdits').get()).docs.map((d) => d.data())).includes('PRIVATE-note') && tidy.unsure > 0);
+    const again = await tidyResearchCopies(db, jobs, await listing(), there);
+    ok('running it again changes nothing', again.moved === 0 && again.deleted === 0);
+    await tidyResearchCopies(db, [], await listing(), there);
+    ok('a record missing while the original is still stored deletes nothing', (await noteOf(1)) === 'about B' && (await noteOf(2)) === 'about C');
+    // Opted out: hidden at once, nothing deleted, back when cancelled.
+    const tsv = (v) => bucket.file('schools/donations/participants.tsv').save(`participant_id\topted_out\nsub-00002\t${v}\n`);
+    await tsv('true');
+    const list = async () => JSON.stringify((await call(rae, 'research-catalog', { study: 'schools' })).result);
+    ok('an opted-out young person is not listed, opened or exported', !(await list()).includes('sub-00002') && (await call(rae, 'research-screenshot', shotNo(1))).error?.status === 'PERMISSION_DENIED' && !JSON.stringify((await call(rae, 'research-export', { study: 'schools' })).result).includes('sub-00002'));
+    await tsv('false');
+    ok('…and is back, corrections and all, when it is cancelled', (await list()).includes('sub-00002') && (await noteOf(1)) === 'about B');
+
     // The dashboard, with the right staff key: everything but this.
     const anon = (await post(`${AUTH}/accounts:signUp?key=demo-key`, { returnSecureToken: true })).idToken;
     const staff = (action) => post(`${FN}/staffApi`, { data: { action, ...shotOf, staffKey: 'emulator-staff-key' } }, anon);

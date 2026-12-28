@@ -5,6 +5,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { labExport, type Derivation } from './exportLab.js';
 import { optOutFor, optOutsOf, upnExport } from './exportUpn.js';
+import { tidyResearchCopies } from './researchCopies.js';
 import { myselfId, variantIds } from './myselfId.js';
 import { redactOptedOutPupils } from './schoolRedact.js';
 import { usageExport } from './exportUsage.js';
@@ -1142,6 +1143,14 @@ export async function runExport(): Promise<Manifest> {
     },
     (f, error) => logger.warn('Export: a stale file could not be deleted', { path: f.name, error: errorText(error) }),
   );
+
+  // What the Research data tool keeps about each screenshot follows it, and goes when it has gone (researchCopies.ts). Never stops the export.
+  try {
+    const before = new Map(existingFiles.map((f) => [f.name, { ...objectInfo(f), updated: f.metadata.updated ? String(f.metadata.updated) : undefined }]));
+    await tidyResearchCopies(db, jobs, before, async (path) => (await source.file(path).exists())[0], now);
+  } catch (error) {
+    logger.error('Research copies could not be checked', { error: errorText(error) });
+  }
 
   // What needs copying or building, and a first manifest saying so, so the tables' state is on record even if the copies run out of time.
   const plan = planCopies(jobs, existing, sources);

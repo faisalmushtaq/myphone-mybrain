@@ -1,7 +1,9 @@
 import { ImageAnnotatorClient } from '@google-cloud/vision';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
+import { FieldValue, type DocumentData, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { STAMP_SOURCE } from './exportWrite.js';
 import { exportBucketName } from './export.js';
 import { isObj } from './validate.js';
 
@@ -23,6 +25,8 @@ export interface ScreenshotMeta {
   run: string;
   sizeBytes: number | null;
   updatedAt: string | null;
+  /** Which image is at this name now. */
+  version: string;
   hasEdits: boolean;
   editedCount: number;
   lastEditedAt: string | null;
@@ -90,6 +94,39 @@ export function validateScreenshotFilename(v: unknown, participantId: string, se
     throw new HttpsError('invalid-argument', 'Path traversal is not allowed.');
   }
   return v;
+}
+
+/** The original a file in the export was copied from, as its stamp says. */
+const stampOf = (metadata: { metadata?: Record<string, unknown> | null } | undefined): string | null => {
+  const v = metadata?.metadata?.[STAMP_SOURCE];
+  return typeof v === 'string' && v ? v : null;
+};
+
+/** Whether what is stored was made from the image now at that name (researchCopies.ts). Stored before sources were kept: taken as it is until the next export settles it. */
+const isOf = (saved: DocumentData | undefined, source: string | null): boolean => Boolean(saved) && (typeof saved!.source !== 'string' || !source || saved!.source === source);
+
+/** Sent to the browser in place of the original's path, and back with a save. */
+const versionOf = (source: string | null): string => (source ? createHash('sha256').update(source).digest('hex').slice(0, 24) : '');
+
+/**
+ * Young people whose parent has opted them out (docs/opt-outs.md): nothing of
+ * theirs is to be used, so the tool does not list, open or export them.
+ * Nothing is deleted: an opt-out that is cancelled brings them back at the
+ * next export.
+ */
+export function optedOutIn(participantsTsv: string): Set<string> {
+  return new Set(parseTsv(participantsTsv).filter((r) => r.opted_out === 'true').map((r) => r.participant_id ?? ''));
+}
+
+async function optedOut(study: ResearchStudy): Promise<Set<string>> {
+  if (study !== 'schools') return new Set();
+  const file = getStorage().bucket(exportBucketName()).file(`${STUDY_ROOT[study]}/participants.tsv`);
+  if (!(await file.exists())[0]) return new Set();
+  return optedOutIn((await file.download())[0].toString('utf8'));
+}
+
+async function refuseOptedOut(study: ResearchStudy, participantId: string): Promise<void> {
+  if ((await optedOut(study)).has(participantId)) throw new HttpsError('permission-denied', 'This young person has been opted out, so their data is not to be used.');
 }
 
 function docKey(study: ResearchStudy, participantId: string, sessionId: string, filename: string): string {
@@ -290,6 +327,7 @@ async function extractScreenshotOcr(
     sessionId: string;
     filename: string;
     objectPath: string;
+    source: string | null;
     forceReextract?: boolean;
   },
 ): Promise<{ fields: ResearchFieldEntry[]; ocrEngine: string; rawText: string }> {
@@ -298,7 +336,7 @@ async function extractScreenshotOcr(
 
   if (!params.forceReextract) {
     const cached = await cacheRef.get();
-    if (cached.exists) {
+    if (cached.exists && isOf(cached.data(), params.source)) {
       const d = cached.data()!;
       const rawText = typeof d.rawText === 'string' ? d.rawText : '';
       const storedFields = Array.isArray(d.fields)
@@ -333,6 +371,7 @@ async function extractScreenshotOcr(
       participantId: params.participantId,
       sessionId: params.sessionId,
       filename: params.filename,
+      source: params.source,
       rawText: rawText.slice(0, 15000),
       fields,
       ocrEngine: 'google-cloud-vision',
@@ -360,7 +399,7 @@ export async function listResearchCatalog(db: Firestore, studyInput: unknown) {
   const bucket = getStorage().bucket(exportBucketName());
   const prefix = `${STUDY_ROOT[study]}/sourcedata/`;
 
-  const [files] = await bucket.getFiles({ prefix });
+  const [[files], out] = await Promise.all([bucket.getFiles({ prefix }), optedOut(study)]);
   const editSnap = await db.collection(EDIT_COLLECTION).where('study', '==', study).get();
   const editsByDocId = new Map(editSnap.docs.map((d) => [d.id, d.data()]));
 
@@ -374,10 +413,13 @@ export async function listResearchCatalog(db: Firestore, studyInput: unknown) {
     if (!participantId || !sessionId || !filename) continue;
     if (!PARTICIPANT_RE.test(participantId) || !SESSION_RE.test(sessionId)) continue;
     if (!SCREENSHOT_FILE_RE.test(filename)) continue;
+    if (out.has(participantId)) continue;
 
     const runMatch = filename.match(/_run-(\d{2})_screenshot\./i);
     const id = docKey(study, participantId, sessionId, filename);
-    const savedEdit = editsByDocId.get(id);
+    const source = stampOf(file.metadata);
+    const found = editsByDocId.get(id);
+    const savedEdit = isOf(found, source) ? found : undefined;
     const savedFields = Array.isArray(savedEdit?.fields) ? (savedEdit.fields as ResearchFieldEntry[]) : [];
     const editedCount = savedFields.filter((f) => f.source === 'researcher' || f.value !== f.originalValue).length;
 
@@ -389,6 +431,7 @@ export async function listResearchCatalog(db: Firestore, studyInput: unknown) {
       run: runMatch ? runMatch[1]! : '01',
       sizeBytes: file.metadata?.size ? Number(file.metadata.size) : null,
       updatedAt: typeof file.metadata?.updated === 'string' ? file.metadata.updated : null,
+      version: versionOf(source),
       hasEdits: Boolean(savedEdit),
       editedCount,
       lastEditedAt: typeof savedEdit?.updatedAtIso === 'string' ? savedEdit.updatedAtIso : null,
@@ -441,6 +484,8 @@ export async function getScreenshotDetail(
   if (!exists) {
     throw new HttpsError('not-found', 'Screenshot file was not found in the export bucket.');
   }
+  await refuseOptedOut(study, participantId);
+  const source = stampOf((await file.getMetadata())[0]);
 
   const expiresAtMs = Date.now() + SIGNED_URL_TTL_MS;
   const emulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
@@ -455,12 +500,12 @@ export async function getScreenshotDetail(
           expires: expiresAtMs,
         }),
     readSessionBehRows(study, participantId, sessionId),
-    extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath, forceReextract }),
+    extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath, source, forceReextract }),
     db.collection(EDIT_COLLECTION).doc(docKey(study, participantId, sessionId, filename)).get(),
   ]);
 
   const qualitySummary = qualitySummaryFromBehRow(behRows.get(filename));
-  const saved = editSnap.exists ? editSnap.data() : undefined;
+  const saved = isOf(editSnap.data(), source) ? editSnap.data() : undefined;
 
   const extractedSummary: Record<string, string> = {};
   for (const f of ocrResult.fields) {
@@ -497,6 +542,7 @@ export async function getScreenshotDetail(
     extractedSummary,
     fields,
     notes: typeof saved?.notes === 'string' ? saved.notes : '',
+    version: versionOf(source),
     hasEdits: Boolean(saved),
     editedCount,
     lastEditedAt: typeof saved?.updatedAtIso === 'string' ? saved.updatedAtIso : null,
@@ -515,6 +561,7 @@ export async function saveResearchEdits(
     filename: unknown;
     fields: unknown;
     notes?: unknown;
+    version?: unknown;
   },
 ) {
   const study = parseStudy(params.study);
@@ -523,9 +570,16 @@ export async function saveResearchEdits(
   const filename = validateScreenshotFilename(params.filename, participantId, sessionId);
 
   const objectPath = safeObjectPath(study, participantId, sessionId, filename);
-  const [exists] = await getStorage().bucket(exportBucketName()).file(objectPath).exists();
+  const file = getStorage().bucket(exportBucketName()).file(objectPath);
+  const [exists] = await file.exists();
   if (!exists) {
     throw new HttpsError('not-found', 'Cannot save edits for a screenshot that does not exist.');
+  }
+  await refuseOptedOut(study, participantId);
+  const source = stampOf((await file.getMetadata())[0]);
+  // Opened before the hourly export and saved after it: the name may now hold another image.
+  if (typeof params.version === 'string' && params.version !== versionOf(source)) {
+    throw new HttpsError('failed-precondition', 'This screenshot has moved since you opened it. Nothing was saved. Copy what you typed, reload the page and open it again.');
   }
 
   if (!Array.isArray(params.fields)) {
@@ -554,7 +608,7 @@ export async function saveResearchEdits(
   });
 
   const notes = typeof params.notes === 'string' ? params.notes.trim().slice(0, 2000) : '';
-  const ocrResult = await extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath });
+  const ocrResult = await extractScreenshotOcr(db, { study, participantId, sessionId, filename, objectPath, source });
   const originalExtracted: Record<string, string> = {};
   for (const f of ocrResult.fields) {
     originalExtracted[f.key] = f.value;
@@ -568,6 +622,7 @@ export async function saveResearchEdits(
       participantId,
       sessionId,
       filename,
+      source,
       originalExtracted,
       fields: cleanFields,
       notes,
@@ -635,8 +690,9 @@ export async function exportResearchDataset(
     for (const s of p.sessions) {
       for (const shot of s.screenshots) {
         const id = docKey(study, p.participantId, s.sessionId, shot.filename);
-        const saved = editsByDocId.get(id);
-        const cachedOcr = ocrByDocId.get(id);
+        const ofThis = (d: DocumentData | undefined) => (d && (typeof d.source !== 'string' || !shot.version || versionOf(d.source) === shot.version) ? d : undefined);
+        const saved = ofThis(editsByDocId.get(id));
+        const cachedOcr = ofThis(ocrByDocId.get(id));
         const ocrFields: ResearchFieldEntry[] = Array.isArray(cachedOcr?.fields)
           ? (cachedOcr.fields as ResearchFieldEntry[])
           : [];

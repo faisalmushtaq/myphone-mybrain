@@ -21,6 +21,8 @@ interface ScreenshotMeta {
   run: string;
   sizeBytes: number | null;
   updatedAt: string | null;
+  /** Which image is at this name: sent back with a save, so a correction never lands on another image. */
+  version: string;
   hasEdits: boolean;
   editedCount: number;
   lastEditedAt: string | null;
@@ -415,6 +417,7 @@ export function ResearchData({ ask, study }: { ask: Ask; study: ResearchStudy })
           filename: detail.filename,
           fields,
           notes,
+          version: detail.version,
         },
       );
       setFields(res.fields);
