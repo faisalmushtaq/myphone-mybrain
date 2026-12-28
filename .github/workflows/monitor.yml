@@ -1,6 +1,7 @@
 name: Is the site working?
 
-# Every 15 minutes: can a new visitor open the pages, start a form and upload a screenshot (consent-app/scripts/live-check.mjs)?
+# A second pair of eyes: the check that matters runs on the server (siteWatch.ts) and emails the team; GitHub starts schedules
+# late or not at all. Can a new visitor open the pages, start a form and upload a screenshot (consent-app/scripts/live-check.mjs)?
 # When something fails, one GitHub issue is opened and assigned to the repository's owner, who is emailed; it is closed
 # when everything works again. While the issue is open, later failures stay quiet, so an outage is one email, not dozens.
 # GitHub switches scheduled workflows off after 60 days without a commit, and emails first: press "Enable" if that happens.
