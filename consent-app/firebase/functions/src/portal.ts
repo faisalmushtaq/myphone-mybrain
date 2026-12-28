@@ -328,9 +328,14 @@ async function schoolsOf(db: Firestore): Promise<School[]> {
   const have = new Set(snap.docs.map((d) => d.id));
   const missing = siteSchools.filter((s) => !have.has(s.id));
   if (missing.length) {
-    const batch = db.batch();
-    for (const s of missing) batch.set(db.collection('portalSchools').doc(s.id), { name: s.name, area: s.area, requiredDocs: [], active: true, createdAt: FieldValue.serverTimestamp() });
-    await batch.commit();
+    // `create`, never `set`: a school that someone else has just added or changed is left as it is.
+    await Promise.all(
+      missing.map((s) =>
+        db.collection('portalSchools').doc(s.id).create({ name: s.name, area: s.area, requiredDocs: [], active: true, createdAt: FieldValue.serverTimestamp() }).catch((e: { code?: unknown }) => {
+          if (e.code !== 6) throw e; // 6: it is there already
+        }),
+      ),
+    );
   }
   const all = missing.length ? (await db.collection('portalSchools').get()).docs : snap.docs;
   return all

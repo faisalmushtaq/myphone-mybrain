@@ -85,7 +85,7 @@ async function inner() {
 
   const browser = await playwright.chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   const desktop = { viewport: { width: 1280, height: 900 } };
-  const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+  const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36' };
   const shot = async (page, name) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
@@ -99,9 +99,14 @@ async function inner() {
   };
   // Email and password only (20 November 2026): the account is made in the auth emulator, verified, with a password.
   const E2E_PASSWORD = 'portal-e2e-password-1';
+  // Set once each: changing a password signs that person out everywhere else, as it should.
+  const hasPassword = new Set();
   const signIn = async (page, email) => {
-    await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ email, password: E2E_PASSWORD, emailVerified: true }) }).catch(() => undefined);
-    await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ localId: await uidFor(email), password: E2E_PASSWORD, emailVerified: true }) }).catch(() => undefined);
+    if (!hasPassword.has(email)) {
+      await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ email, password: E2E_PASSWORD, emailVerified: true }) }).catch(() => undefined);
+      await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ localId: await uidFor(email), password: E2E_PASSWORD, emailVerified: true }) }).catch(() => undefined);
+      hasPassword.add(email);
+    }
     await page.goto(BASE);
     await page.locator('#pw-email').fill(email);
     await page.locator('#pw-password').fill(E2E_PASSWORD);
@@ -197,6 +202,9 @@ async function inner() {
     await ra.goto(`${BASE}#documents`);
     await ra.getByRole('heading', { name: 'Everyone needs' }).waitFor();
     // The health form is GSAL's own since 5 November 2026: listed apart, needed only for its visits.
+    // On an empty database that change is made by the first visit, so this page may have loaded just before it: once more when it is done.
+    for (let i = 0; i < 40 && !(await db.collection('portalSettings').doc('migrations').get()).data()?.healthToGsal; i += 1) await new Promise((r) => setTimeout(r, 250));
+    await ra.reload();
     await ra.getByRole('heading', { name: 'Only if you go to The Grammar School at Leeds' }).waitFor();
     await shot(ra, 'mobile-04a-ra-documents-by-school');
     for (const [id, school] of [['dbs', 'all'], ['health', 'GSAL'], ['safeguarding', 'all']]) {
@@ -614,6 +622,7 @@ async function inner() {
     const spare = crewUids.find((u) => !places2.some((a) => a.uid === u));
     const raLead = await call(teamToken, 'offer', { visitId: twoDay, offers: [{ uid: spare, role: 'lead', dates: [d1] }] });
     ok('a research assistant is not set up to lead', /not set up for Lead/.test(raLead.error?.message ?? ''), JSON.stringify(raLead.error ?? {}));
+    for (const uid of teamUids) await db.collection('portalUsers').doc(uid).set({ safeguardingAck: { version: SAFEGUARDING_VERSION, at: new Date() } }, { merge: true });
     const leads = await call(teamToken, 'offer', { visitId: twoDay, offers: teamUids.map((uid) => ({ uid, role: 'lead', dates: [d1, d2] })) });
     ok('leads are booked', leads.result?.offered === 2, JSON.stringify(leads.error ?? {}));
     const leadPlaces = (await db.collection('portalAssignments').where('visitId', '==', twoDay).get()).docs.map((d) => d.data()).filter((a) => a.role === 'lead');
