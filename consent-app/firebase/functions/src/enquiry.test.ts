@@ -14,11 +14,14 @@ test('accepts a contact message and fills in a default topic', () => {
   assert.ok(validateEnquiry({ ...contact, email: 'nope' }).problems.some((m) => m.includes('email')));
 });
 
-test('a school must name two year groups and confirm the session slots', () => {
+test('a school needs only its name, a name and an email; anything more is kept', () => {
   assert.deepEqual(validateEnquiry(school).problems, []);
-  assert.ok(validateEnquiry({ ...school, yearGroups: ['Year 8'] }).problems.some((m) => m.includes('two year groups')));
-  assert.ok(validateEnquiry({ ...school, yearGroups: ['Year 8', 'Year 8'] }).problems.some((m) => m.includes('two year groups')));
-  assert.ok(validateEnquiry({ ...school, canOfferSlots: false }).problems.some((m) => m.includes('two-hour')));
+  assert.equal(validateEnquiry(school).data?.role, 'Deputy head');
+  const short = validateEnquiry({ kind: 'school', name: 'Sam Lee', email: 'slee@school.example', school: 'Example High School', message: '', website: '' });
+  assert.deepEqual(short.problems, []);
+  assert.equal(short.data?.role, null);
+  assert.deepEqual(short.data?.yearGroups, []);
+  assert.equal(short.data?.canOfferSlots, null, 'not asked, which is not a no');
   assert.ok(validateEnquiry({ ...school, school: 'St' }).problems.some((m) => m.includes('school’s name')));
   assert.equal(validateEnquiry({ ...school, yearGroups: ['Year 8', 'Year 13', 'Year 10'] }).data?.yearGroups.length, 2);
 });

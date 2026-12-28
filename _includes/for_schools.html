@@ -1,13 +1,25 @@
-<section id="schools" class="section">
+<!-- The decision first (28 December 2026): what pupils get, what the school does, how long it takes and the button. Everything else is a tap away. -->
+<section id="schools" class="section schools-hub">
   <div class="container">
-    <div class="reveal section-heading">
-      <h2>{{ site.data.audience.for_schools.heading }}</h2>
-    </div>
-
-    <div class="info-panel reveal">
-      <div class="prose">
-        {{ site.data.audience.for_schools.body | markdownify }}
+    <div class="school-landing__grid school-glance">
+      <div class="info-panel" id="what-you-get">
+        <h2>What your school gets</h2>
+        <ul class="info-checklist">
+          {% for item in site.data.audience.for_schools.school_gets %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
       </div>
+      <div class="info-panel info-panel-alt school-ask" id="what-we-ask">
+        <h2>What we ask of a school</h2>
+        <div class="prose school-ask__list">
+          {{ site.data.audience.for_schools.what_schools_need | markdownify }}
+        </div>
+      </div>
+    </div>
+    <div class="school-glance__act">
+      <a href="#signup" class="btn btn-primary">Register interest &nbsp;&rarr;</a>
+      <p>It takes a minute, and nothing is agreed until you have all the information and want to go ahead. Already taking part? <a href="{{ '/teachers/' | relative_url }}">Go to the page for teachers</a>.</p>
     </div>
 
     <!-- The project's strongest offer to a school: real neuroscience, hands on, beyond the usual curriculum. -->
@@ -41,18 +53,47 @@
     </div>
     {% endif %}
 
-    {% assign voice = site.data.content.school_voice %}
-    <figure class="school-voices reveal">
-      <h3>In pupils’ own words</h3>
-      <div class="school-voices__quotes">
-        {% for quote in voice.quotes %}
-        <blockquote><p>“{{ quote }}”</p></blockquote>
-        {% endfor %}
+    <div class="schools-hub__folds">
+    <h2 class="info-sheet__more-heading">Want to know more?</h2>
+    <p class="info-sheet__more-hint">Tap a heading to read it.</p>
+    <details class="info-fold" id="session">
+      <summary><h2>What happens in a workshop</h2></summary>
+      <div class="info-fold__body">
+        <ol class="school-steps">
+          {% for step in site.data.audience.for_schools.session_steps %}
+          <li>{{ step }}</li>
+          {% endfor %}
+        </ol>
+        <p class="school-landing__note">{{ site.data.audience.for_schools.session_note }} <a href="{{ '/participation/#gallery' | relative_url }}">What a session looks like, step by step</a>.</p>
       </div>
-      <figcaption>{{ voice.who }}, {{ voice.school }}, after their workshop. <a class="text-link" href="{{ voice.url }}" rel="noopener">{{ voice.link_text }} &nbsp;→</a></figcaption>
-    </figure>
+    </details>
 
-    <div class="benefit-grid reveal">
+    <details class="info-fold" id="safeguarding">
+      <summary><h2>Safeguarding and approvals</h2></summary>
+      <div class="info-fold__body">
+        <ul class="info-checklist">
+          {% for item in site.data.audience.for_schools.safeguarding %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+
+    <details class="info-fold" id="getting-ready">
+      <summary><h2>Getting ready for a visit</h2></summary>
+      <div class="info-fold__body">
+        <ul class="info-checklist">
+          {% for item in site.data.audience.for_schools.getting_ready %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+
+    <details class="info-fold" id="curriculum">
+      <summary><h2>Curriculum links and Gatsby Benchmarks</h2></summary>
+      <div class="info-fold__body">
+    <div class="benefit-grid">
       {% for benefit in site.data.audience.for_schools.benefits %}
       <div class="benefit-card">
         <h3>{{ benefit.heading }}</h3>
@@ -61,7 +102,7 @@
       {% endfor %}
     </div>
 
-    <div class="gatsby-block reveal">
+    <div class="gatsby-block">
       <div class="gatsby-header">
         <p class="gatsby-intro">{{ site.data.audience.for_schools.gatsby_benchmarks.intro }}</p>
       </div>
@@ -79,57 +120,35 @@
       <p class="gatsby-compass">{{ site.data.audience.for_schools.gatsby_benchmarks.compass_note }}</p>
     </div>
 
-    <div class="school-sections">
-      <div class="info-panel reveal" id="session">
-        <h3>What happens in a workshop</h3>
-        <ol class="school-steps">
-          {% for step in site.data.audience.for_schools.session_steps %}
-          <li>{{ step }}</li>
-          {% endfor %}
-        </ol>
-        <p class="school-landing__note">{{ site.data.audience.for_schools.session_note }} <a href="{{ '/participation/#gallery' | relative_url }}">What a session looks like, step by step</a>.</p>
-      </div>
 
-      <div class="info-panel info-panel-alt reveal" id="safeguarding">
-        <h3>Safeguarding and approvals</h3>
-        <ul class="info-checklist">
-          {% for item in site.data.audience.for_schools.safeguarding %}
-          <li>{{ item }}</li>
-          {% endfor %}
-        </ul>
       </div>
+    </details>
 
-      <div class="info-panel reveal" id="getting-ready">
-        <h3>Getting ready for a visit</h3>
-        <ul class="info-checklist">
-          {% for item in site.data.audience.for_schools.getting_ready %}
-          <li>{{ item }}</li>
-          {% endfor %}
-        </ul>
+    <details class="info-fold" id="pupils-say">
+      <summary><h2>What pupils said</h2></summary>
+      <div class="info-fold__body">
+    {% assign voice = site.data.content.school_voice %}
+    <figure class="school-voices">
+      <div class="school-voices__quotes">
+        {% for quote in voice.quotes %}
+        <blockquote><p>“{{ quote }}”</p></blockquote>
+        {% endfor %}
       </div>
+      <figcaption>{{ voice.who }}, {{ voice.school }}, after their workshop. <a class="text-link" href="{{ voice.url }}" rel="noopener">{{ voice.link_text }} &nbsp;→</a></figcaption>
+    </figure>
 
-      <div class="info-panel info-panel-alt reveal" id="what-you-get">
-        <h3>What your school gets</h3>
-        <ul class="info-checklist">
-          {% for item in site.data.audience.for_schools.school_gets %}
-          <li>{{ item }}</li>
-          {% endfor %}
-        </ul>
+
       </div>
+    </details>
 
-      <div class="info-panel reveal" id="parent-link">
-        <h3>Your school’s link for parents</h3>
+    <details class="info-fold" id="parent-link">
+      <summary><h2>Your school’s link for parents</h2></summary>
+      <div class="info-fold__body">
         <p>{{ site.data.audience.for_schools.school_link }}</p>
         {% if site.data.schools.size > 0 %}<p class="school-landing__note">For example, <a href="{{ '/' | relative_url }}{{ site.data.schools[0].slug }}/">myphonemybrain.com/{{ site.data.schools[0].slug }}</a>.</p>{% endif %}
       </div>
-    </div>
+    </details>
 
-    <div class="info-panel info-panel-alt reveal school-ask">
-      <h3>What we ask of a school</h3>
-      <div class="prose school-ask__list">
-        {{ site.data.audience.for_schools.what_schools_need | markdownify }}
-      </div>
-      <a href="#signup" class="btn btn-primary" style="margin-top:1.5rem;">Join the study with your school &nbsp;&rarr;</a>
     </div>
   </div>
 </section>

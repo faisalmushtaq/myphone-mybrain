@@ -1,0 +1,37 @@
+name: Are the backups on?
+
+# Reads the live project's backup settings: Firestore's daily backups and point-in-time recovery, and what protects
+# the files in Storage from being deleted. Weekly, and by hand. It changes nothing. It fails, and GitHub emails, when a
+# protection that should be there is not. What each one is for, and how to restore: consent-app/docs/running-the-site.md.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: myphone-mybrain
+  FILES: myphone-mybrain.firebasestorage.app
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/904206810525/locations/global/workloadIdentityPools/github/providers/github-repo
+          service_account: github-deploy@myphone-mybrain.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Read the settings
+        run: |
+          bad=0
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if db=$(gcloud firestore databases describe --database='(default)' --project "$PROJECT_ID" --format='value(pointInTimeRecoveryEnablement,deleteProtectionState,locationId)' 2>err); then say "Database: $db"; else say "Database settings could not be read: $(tail -1 err)"; bad=1; fi
+          if s=$(gcloud firestore backups schedules list --database='(default)' --project "$PROJECT_ID" --format='value(dailyRecurrence,weeklyRecurrence,retention)' 2>err); then if [ -n "$s" ]; then say "Backup schedule: $s"; else say "NO BACKUP SCHEDULE for the database"; bad=1; fi; else say "Backup schedules could not be read: $(tail -1 err)"; bad=1; fi
+          if b=$(gcloud firestore backups list --project "$PROJECT_ID" --format='value(state,snapshotTime,expireTime)' 2>err); then say "Backups held: $(echo -n "$b" | grep -c .)"; say "$(echo "$b" | tail -2)"; else say "Backups could not be listed: $(tail -1 err)"; fi
+          if f=$(gcloud storage buckets describe "gs://$FILES" --project "$PROJECT_ID" --format='json(versioning_enabled,soft_delete_policy)' 2>err); then say "Files: $(echo $f)"; echo "$f" | grep -Eq 'versioning_enabled": true|retentionDurationSeconds": "?[1-9]' || { say "NOTHING PROTECTS DELETED FILES"; bad=1; }; else say "File settings could not be read: $(tail -1 err)"; bad=1; fi
+          exit $bad

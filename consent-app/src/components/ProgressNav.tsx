@@ -51,7 +51,7 @@ export function ProgressNav() {
           );
         })}
       </ol>
-      <div className="mpmb-progress__bar" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={stepNumber} aria-valuetext={`Step ${stepNumber}: ${stepDefs[state.stepId].title}`}>
+      <div className="mpmb-progress__bar" role="progressbar" aria-label="How far through the form you are" aria-valuemin={1} aria-valuemax={total} aria-valuenow={stepNumber} aria-valuetext={`Step ${stepNumber}: ${stepDefs[state.stepId].title}`}>
         <span className="mpmb-progress__fill" style={{ transform: `scaleX(${fraction})` }} />
       </div>
       <div className="mpmb-progress__meta">

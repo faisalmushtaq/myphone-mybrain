@@ -178,9 +178,10 @@ function Shell() {
           {showProgress && <ProgressNav />}
         </div>
       </div>
-      <main className="mpmb-main" id="mpmb-main">
+      {/* The page around the form is already the main landmark. */}
+      <div className="mpmb-main" id="mpmb-main">
         {showHandover ? <HandoverScreen /> : <Step />}
-      </main>
+      </div>
       <SyncManager />
       {/* One permanent live region for upload and sending announcements (see lib/announce.ts). */}
       <div id="mpmb-live" className="mpmb-sr-only" aria-live="polite" aria-atomic="true" />

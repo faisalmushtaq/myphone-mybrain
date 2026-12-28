@@ -682,3 +682,23 @@ main :is(p, li, dd, dt, td, th, figcaption, blockquote, h3, h4) a:not(.btn):not(
 @media (max-width: 900px) {
   .home-studies__grid { grid-template-columns: 1fr; }
 }
+
+/* Schools page, the decision first, and the page for teachers (28 December 2026) */
+.school-glance h2 { margin: 0 0 1rem; font-size: clamp(1.4rem, 2.6vw, 1.8rem); color: var(--mpb-teal); }
+.school-glance__act { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin: 1.75rem 0 clamp(2.5rem, 5vw, 3.5rem); }
+.school-glance__act p { flex: 1 1 20rem; margin: 0; }
+.schools-hub__folds { max-width: 54rem; margin-top: clamp(2.5rem, 5vw, 3.5rem); }
+.schools-hub__folds .school-steps, .schools-hub__folds .info-checklist { max-width: 46rem; }
+.form-more { margin: 0 0 1.5rem; }
+.form-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--mpb-teal); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.form-more > summary:focus-visible { outline: 3px solid var(--mpb-teal); outline-offset: 2px; }
+.form-more > * + * { margin-top: 1rem; }
+.info-minute { margin: 0 0 2.5rem; padding: clamp(1.25rem, 3vw, 1.75rem); background: var(--mpb-mist); border-radius: 4px; }
+.info-minute h2 { margin: 0 0 .85rem; font-size: clamp(1.3rem, 2.5vw, 1.6rem); color: var(--mpb-teal); }
+.info-minute ul { margin: 0; padding-left: 1.2rem; }
+.info-minute li + li { margin-top: .5rem; }
+.teacher-tasks { display: grid; gap: 1.25rem; margin: 0 0 2.5rem; padding: 0; list-style: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.teacher-tasks .info-panel { margin: 0; }
+.teacher-tasks h2 { margin: 0 0 .6rem; font-size: 1.3rem; color: var(--mpb-teal); }
+/* The form fills its space from the start, so the footer is never where a button is about to be (28 December 2026). */
+.mpmb-app-mount { min-height: 100vh; }

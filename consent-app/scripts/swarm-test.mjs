@@ -352,6 +352,7 @@ async function inner() {
         await page.getByLabel('Last name', { exact: true }).fill(f.last);
         await page.getByLabel('Date of birth', { exact: true }).fill(f.dob);
         await page.getByLabel('Year group').selectOption(f.yearGroup);
+        await page.getByRole('button', { name: 'Continue' }).click();
         await page.getByLabel('Your relationship to the young person').selectOption(f.i % 4 ? 'mother' : 'father');
         await page.getByLabel('Your home address').fill(`${f.i + 1} Swarm Street, Leeds`);
         await page.getByLabel('Your mobile number').fill(f.mobile);

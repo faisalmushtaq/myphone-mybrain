@@ -30,9 +30,10 @@
   <meta name="apple-mobile-web-app-title" content="{{ page.app_title | default: 'MyPhone/MyBrain' }}">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">{% endif %}
   <meta name="theme-color" content="{% if page.webmanifest %}#00676b{% else %}#006b73{% endif %}">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@400;500&family=Fraunces:opsz,wght,SOFT,WONK@9..144,500..700,0..100,0..1&display=swap" rel="stylesheet">
+  <link rel="canonical" href="{{ page.url | absolute_url }}">
+  <link rel="preload" href="{{ '/assets/fonts/atkinson-hyperlegible-400-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ '/assets/fonts/fraunces-500-700-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ '/assets/css/fonts.css' | relative_url }}">
   <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
   <link rel="stylesheet" href="{{ '/assets/css/moto-inspired.css' | relative_url }}">
 </head>

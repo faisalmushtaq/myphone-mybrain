@@ -583,8 +583,11 @@ withdrawal is not final there until it is emptied.
   the submission lists every version. The parent's answers are research data,
   saved as they are given: one record per question form, replaced by the
   latest answers. Withdrawals should be appended in the same way.
-* **Backups.** Enable Firestore scheduled backups (daily, 7-day retention is a
-  reasonable start) and Storage object versioning.
+* **Backups.** Checked on the live project on 28 December 2026: Firestore is
+  backed up daily and each backup is kept for 14 weeks; deleted files can be
+  recovered for 7 days. `.github/workflows/backups.yml` checks weekly. So a
+  withdrawal leaves the database at once and the last backup after 14 weeks:
+  the DPIA should say so.
 * **Team emails.** Enquiry notifications go out through the team's Gmail
   account over SMTP, so copies sit in that account's Sent folder; it needs
   2-step verification and a mention in the DPIA. The password is held in

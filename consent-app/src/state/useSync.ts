@@ -46,7 +46,7 @@ export function firstIncomplete(state: AppState): StepId | null {
   if (state.resume) return state.resume.canAgree && (state.assent.status === 'not-started' || (state.assent.status === 'completed' && validateAssent(state.assent).length)) ? 'child-assent' : null;
   if (validateChildDetails(state.identity, state.route === 'young', youngAlone(state)).length) return 'child-details';
   if (youngAlone(state)) return state.assent.status === 'completed' && !validateAssent(state.assent).length ? null : 'child-assent';
-  if (validateGuardian(state.guardian).length) return state.route === 'parent' ? 'child-details' : 'parent-details';
+  if (validateGuardian(state.guardian).length) return 'parent-details';
   if (validateConsent(state.consent, parentConsentForm, undefined, childAge(state)).length || !state.consent.completedAt) return 'parent-consent';
   if (state.assent.status === 'completed' && validateAssent(state.assent).length) return 'child-assent';
   return null;

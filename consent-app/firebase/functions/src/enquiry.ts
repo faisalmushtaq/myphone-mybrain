@@ -35,7 +35,8 @@ export interface Enquiry {
   area: string | null;
   pupils: string | null;
   yearGroups: string[];
-  canOfferSlots: boolean;
+  /** null: not asked (the website stopped asking on 28 December 2026). */
+  canOfferSlots: boolean | null;
   /** Honeypot: a field people never see. Anything in it means a bot. */
   website: string;
 }
@@ -63,18 +64,16 @@ export function validateEnquiry(input: unknown): { problems: string[]; data: Enq
   let area: string | null = null;
   let pupils: string | null = null;
   let yearGroups: string[] = [];
-  let canOfferSlots = false;
+  let canOfferSlots: boolean | null = null;
   if (kind === 'school') {
     school = text(input.school, limits.school);
     if (!school || school.length < 3) problems.push('Please give the school’s name.');
-    role = text(input.role, limits.role);
-    if (!role) problems.push('Please give your role at the school.');
+    // The school, a name and an email are enough to start a conversation (28 December 2026); the rest is optional.
+    role = text(input.role, limits.role) || null;
     area = text(input.area, limits.area) || null;
     pupils = text(input.pupils, limits.pupils) || null;
     yearGroups = Array.isArray(input.yearGroups) ? Array.from(new Set(input.yearGroups.filter((y): y is string => typeof y === 'string' && YEAR_GROUPS.includes(y)))) : [];
-    if (yearGroups.length < 2) problems.push('Please choose at least two year groups: the study needs two or more year groups from each school.');
-    canOfferSlots = input.canOfferSlots === true;
-    if (!canOfferSlots) problems.push('Please confirm your school can offer two-hour session slots for groups of up to 30 pupils.');
+    canOfferSlots = typeof input.canOfferSlots === 'boolean' ? input.canOfferSlots : null;
   }
   const phone = text(input.phone, limits.phone) || null;
   if (phone && !PHONE.test(phone)) problems.push('The phone number does not look right.');
@@ -90,10 +89,10 @@ function summarise(e: Enquiry): string {
         `School: ${e.school}`,
         `Local authority: ${e.area ?? 'not given'}`,
         `Approximate pupils: ${e.pupils ?? 'not given'}`,
-        `Year groups: ${e.yearGroups.join(', ')}`,
-        `Two-hour slots for groups of up to 30: ${e.canOfferSlots ? 'yes' : 'no'}`,
+        `Year groups: ${e.yearGroups.join(', ') || 'not given'}`,
+        `Two-hour slots for groups of up to 30: ${e.canOfferSlots === null ? 'not asked: to talk through' : e.canOfferSlots ? 'yes' : 'no'}`,
         '',
-        `Contact: ${e.name}, ${e.role}`,
+        `Contact: ${e.name}${e.role ? `, ${e.role}` : ''}`,
         `Email: ${e.email}`,
         `Phone: ${e.phone ?? 'not given'}`,
         '',

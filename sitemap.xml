@@ -1,0 +1,11 @@
+---
+layout: null
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{%- for p in site.pages -%}
+{%- unless p.noindex or p.redirect_to or p.url contains '.' or p.url contains '/assets/' %}
+  <url><loc>{{ p.url | absolute_url }}</loc></url>
+{%- endunless -%}
+{%- endfor %}
+</urlset>

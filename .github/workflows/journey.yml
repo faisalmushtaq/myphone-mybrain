@@ -1,0 +1,45 @@
+name: The whole family journey
+
+# A family's form from the first page to the exported data, against an emulated copy of the server: signing, the
+# questions, screenshots, coming back later, and what is stored. After every change to the app or the server, and weekly.
+# It takes several minutes, so it does not hold up publishing (tests.yml does that): if it fails, GitHub emails.
+on:
+  push:
+    branches: [main]
+    paths: ["consent-app/**"]
+  schedule:
+    - cron: "41 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journey
+  cancel-in-progress: true
+
+jobs:
+  family:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            consent-app/package-lock.json
+            consent-app/firebase/functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci && npm --prefix firebase/functions ci && npm --prefix firebase/functions run build && npm i -g firebase-tools@15
+        working-directory: consent-app
+      - run: node scripts/emulator-e2e.mjs
+        working-directory: consent-app
+        env:
+          STAGE: family
+          PLAYWRIGHT_MODULE: playwright-core
+          CHROMIUM_PATH: /usr/bin/google-chrome

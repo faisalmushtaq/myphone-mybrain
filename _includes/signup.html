@@ -6,7 +6,6 @@
         {{ site.data.content.signup.intro | markdownify }}
       </div>
       <div class="enquiry-follow-up">
-        <p>The form asks you to confirm two of the things on this page: two-hour workshops for groups of up to 30 pupils, and two or more year groups.</p>
         <h3>What happens next</h3>
         <ol>
           <li>Your message comes straight to the research team.</li>
@@ -20,11 +19,38 @@
       <p class="form-status" role="alert" aria-live="assertive" hidden></p>
 
       <div class="form-section">
-        <span class="form-section-label">Your school</span>
         <label>
           School name <span>required</span>
           <input type="text" name="school" autocomplete="organization" required placeholder="For example, Woodfield Academy">
         </label>
+        <div class="field-row">
+          <label>
+            Your name <span>required</span>
+            <input type="text" name="name" autocomplete="name" required>
+          </label>
+          <label>
+            School email address <span>required</span>
+            <input type="email" name="email" autocomplete="email" required>
+          </label>
+        </div>
+        <label>
+          Message <span>optional</span>
+          <textarea name="message" rows="3" placeholder="Questions, timing, or anything useful for us to know."></textarea>
+        </label>
+      </div>
+
+      <details class="form-more">
+        <summary>Tell us more now, if you like</summary>
+        <div class="field-row">
+          <label>
+            Your role <span>optional</span>
+            <input type="text" name="role" placeholder="For example, head teacher or Year 9 lead">
+          </label>
+          <label>
+            Phone number <span>optional</span>
+            <input type="tel" name="phone" autocomplete="tel">
+          </label>
+        </div>
         <div class="field-row">
           <label>
             Local authority <span>optional</span>
@@ -43,36 +69,8 @@
             <input type="text" name="pupils" inputmode="numeric" placeholder="For example, 900">
           </label>
         </div>
-      </div>
-
-      <div class="form-section">
-        <span class="form-section-label">Your details</span>
-        <div class="field-row">
-          <label>
-            Your name <span>required</span>
-            <input type="text" name="name" autocomplete="name" required>
-          </label>
-          <label>
-            Your role <span>required</span>
-            <input type="text" name="role" required placeholder="For example, head teacher or Year 9 lead">
-          </label>
-        </div>
-        <div class="field-row">
-          <label>
-            School email address <span>required</span>
-            <input type="email" name="email" autocomplete="email" required>
-          </label>
-          <label>
-            Phone number <span>optional</span>
-            <input type="tel" name="phone" autocomplete="tel">
-          </label>
-        </div>
-      </div>
-
-      <div class="form-section">
-        <span class="form-section-label">What your school can offer</span>
         <fieldset>
-          <legend>Year groups you would involve <span>choose at least two</span></legend>
+          <legend>Year groups you would involve <span>optional</span></legend>
           <div class="checkbox-grid">
             <label class="checkbox"><input type="checkbox" name="year_groups" value="Year 7"> <span>Year 7</span></label>
             <label class="checkbox"><input type="checkbox" name="year_groups" value="Year 8"> <span>Year 8</span></label>
@@ -82,19 +80,7 @@
             <label class="checkbox"><input type="checkbox" name="year_groups" value="Year 12/13"> <span>Year 12/13</span></label>
           </div>
         </fieldset>
-        <label class="checkbox checkbox--single">
-          <input type="checkbox" name="slots" value="yes" required>
-          <span>We can offer two-hour session slots for groups of up to 30 pupils <em>required</em></span>
-        </label>
-      </div>
-
-      <div class="form-section">
-        <span class="form-section-label">Anything else?</span>
-        <label>
-          Message <span>optional</span>
-          <textarea name="message" rows="4" placeholder="Questions, timing, or anything useful for us to know."></textarea>
-        </label>
-      </div>
+      </details>
 
       <label class="hp-field" aria-hidden="true">Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
 

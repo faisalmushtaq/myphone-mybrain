@@ -1,6 +1,6 @@
 import { FirebaseError, initializeApp, type FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
-import { connectAuthEmulator, getAuth, signInAnonymously, type Auth, type User } from 'firebase/auth';
+import { connectAuthEmulator, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
 import { connectStorageEmulator, deleteObject, getStorage, ref, uploadBytesResumable, type FirebaseStorage } from 'firebase/storage';
 import type { SessionInfo } from '../model/types';
@@ -115,7 +115,9 @@ export class FirebaseConsentApi implements ConsentApi {
     if (settings.appCheckSiteKey) {
       initializeAppCheck(this.app, { provider: new ReCaptchaV3Provider(settings.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
     }
-    this.auth = getAuth(this.app);
+    // The same storage as getAuth, in the same order, so people already part-way through keep their session; without the
+    // sign-in window (Google's code), which only the staff portal could use.
+    this.auth = initializeAuth(this.app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] });
     this.functions = getFunctions(this.app, settings.region);
     this.storage = getStorage(this.app);
     this.recruitmentUrl = settings.emulatorHost ? `http://${settings.emulatorHost.split(':')[0]}:5001/${settings.projectId}/${settings.region}/labRecruitment` : `https://${settings.region}-${settings.projectId}.cloudfunctions.net/labRecruitment`;

@@ -93,9 +93,10 @@ function Frame() {
           )}
         </div>
       </div>
-      <main className="mpmb-main" id="mpmb-main">
+      {/* The page around the form is already the main landmark. */}
+      <div className="mpmb-main" id="mpmb-main">
         <Step />
-      </main>
+      </div>
       {/* One permanent live region for announcements (see lib/announce.ts). */}
       <div id="mpmb-live" className="mpmb-sr-only" aria-live="polite" aria-atomic="true" />
     </div>

@@ -15,8 +15,7 @@ interface Props {
 }
 
 /**
- * The parent or carer's own details. Used on the combined details screen
- * (parent route) and on the parent-details screen (young person route). The
+ * The parent or carer's own details. Used on the parent-details screen, on both routes. The
  * home address and postcode are required (decided 7 October 2026, for
  * linking the young person's records); a mobile or an email, at least one
  * (16 October 2026: was optional and folded away). There

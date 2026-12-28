@@ -154,8 +154,9 @@ export function lastCall(state: AppState): 'add' | 'here' | 'after-all' | null {
  * yes or no to sharing, where the screen time comes from, the young person's
  * own answer) add and remove steps, and the progress indicator adapts.
  *
- * On the parent route the parent enters the young person's details and their
- * own on one screen, so there is no separate parent-details step. The opt-out
+ * On the parent route the parent enters the young person's details, then their
+ * own on the next screen (28 December 2026: they were eleven fields on one).
+ * The opt-out
  * pages stand apart: they record nothing. Carrying on later with a record
  * sent earlier is only what can still be added to it: the young person's
  * answer (if it was put off), then the screenshots.
@@ -181,8 +182,7 @@ export function buildJourney(state: AppState): StepId[] {
     steps.push('check', 'done');
     return steps;
   }
-  if (state.route !== 'parent') steps.push('parent-details');
-  steps.push('parent-consent');
+  steps.push('parent-details', 'parent-consent');
   if (study.parentQuestions) steps.push('parent-questions');
   if (parentMoreApplies(state)) steps.push('parent-more');
   if (phoneSourceApplies(state)) steps.push('phone-source');
@@ -225,7 +225,7 @@ export function isStepComplete(stepId: StepId, state: AppState): boolean {
     case 'resume':
       return state.resume !== null && (state.resume.canAgree || state.resume.canAddScreenshots);
     case 'child-details':
-      return isValidChildDetails(state.identity, state.route === 'young', youngAlone(state)) && (state.route !== 'parent' || isValidGuardian(state.guardian));
+      return isValidChildDetails(state.identity, state.route === 'young', youngAlone(state));
     case 'parent-details':
       return isValidGuardian(state.guardian);
     case 'parent-consent':

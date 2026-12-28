@@ -6,7 +6,7 @@ import { formatParts } from '../lib/dates';
 import { validateGuardian, type FieldError } from '../lib/validation';
 import { useStore } from '../state/context';
 
-/** Young person's route: the parent checks the child's details and adds their own. */
+/** The parent's own details, on both routes. On the young person's, the parent first checks what they entered. */
 export function ParentDetails() {
   const { state, dispatch } = useStore();
   const [errors, setErrors] = useState<FieldError[]>([]);
@@ -14,7 +14,7 @@ export function ParentDetails() {
   const errs = Object.fromEntries(errors.map((e) => [e.field, e.message]));
   const guardian = state.guardian;
   const identity = state.identity;
-  const childName = identity.firstName.trim() || 'the young person';
+  const childName = identity.firstName.trim() || (state.route === 'parent' ? 'your child' : 'the young person');
   const update = (patch: Partial<typeof guardian>) => {
     dispatch({ type: 'update-guardian', patch });
     if (attempted) setErrors((prev) => validateGuardian({ ...guardian, ...patch }).filter((e) => prev.some((p) => p.field === e.field)));
@@ -30,6 +30,7 @@ export function ParentDetails() {
 
   return (
     <StepShell kicker="Parent or carer" title="Your details." intro={<p>We record who gave permission for {childName}’s screen time and answered the questions, and how to reach you if we need to.</p>} errors={errors} onContinue={next}>
+      {state.route !== 'parent' && (
       <div className="mpmb-card mpmb-card--mist mpmb-check-details">
         <p className="mpmb-check-details__title">
           {childName} entered: <strong>{identity.firstName} {identity.lastName}</strong>, born {formatParts(identity.dateOfBirth)}, {schoolName}
@@ -39,6 +40,7 @@ export function ParentDetails() {
           Something is wrong — change it
         </button>
       </div>
+      )}
       <GuardianFields guardian={guardian} update={update} errors={errs} childName={childName} />
     </StepShell>
   );

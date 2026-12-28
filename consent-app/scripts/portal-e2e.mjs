@@ -282,6 +282,9 @@ async function inner() {
     await record('training', 'Safeguarding in schools');
     await record('pilot', 'Pilot session at the lab');
     await shot(team, 'desktop-05-team-training');
+    // Everyone also ticks the safeguarding procedure (20 November 2026): the assistant, and the crew made in the database.
+    const { SAFEGUARDING_VERSION } = await import(path.join(root, 'firebase/functions/lib/portalCore.js'));
+    ok('the assistant reads and ticks the safeguarding procedure', !(await call(raToken, 'safeguarding-ack', { version: SAFEGUARDING_VERSION })).error);
     await team.goto(`${BASE}#people`);
     await team.locator('li', { hasText: 'Sam Reed' }).getByText('Documents and training done', { exact: true }).waitFor();
     await shot(team, 'desktop-06-team-people');
@@ -516,7 +519,7 @@ async function inner() {
     await shot(rd, 'desktop-11-ra-checklist');
     await rd.getByRole('button', { name: 'Lab study' }).click();
     await shot(rd, 'desktop-12-lab-placeholder');
-    await ra.goto(`${BASE}#home`);
+    await ra.goto(`${BASE}#profile`);
     await ra.getByRole('heading', { name: 'Save the portal to your Home Screen' }).waitFor();
     await ra.getByRole('heading', { name: 'Save the portal to your Home Screen' }).scrollIntoViewIfNeeded();
     await shot(ra, 'mobile-12-ra-home-screen-help');
@@ -543,7 +546,7 @@ async function inner() {
       const email = `crew${i + 1}@example.org`;
       const uid = uidOf(await tokenFor(email));
       crewUids.push(uid);
-      await db.collection('portalUsers').doc(uid).set({ email, name, phone: '', role: 'ra', requested: 'ra', status: 'active', smsOptIn: false, notifyPrefs: { newDatesPush: false, newDatesEmail: false }, capabilities: caps, level, tags: [level >= 3 ? 'ready' : 'in-training'], createdAt: new Date() });
+      await db.collection('portalUsers').doc(uid).set({ email, name, phone: '', role: 'ra', requested: 'ra', status: 'active', smsOptIn: false, notifyPrefs: { newDatesPush: false, newDatesEmail: false }, capabilities: caps, level, tags: [level >= 3 ? 'ready' : 'in-training'], safeguardingAck: { version: SAFEGUARDING_VERSION, at: new Date() }, createdAt: new Date() });
       for (const d of samDocs) await db.collection('portalDocs').add({ ...d, uid, details: d.typeId === 'dbs' ? { ...d.details, certificateNumber: `00999900${String(i).padStart(4, '0')}`, updateService: i % 2 === 0 } : d.details });
       for (const date of [d1, d2]) await db.collection('portalAvailability').doc(`${uid}_${date}`).set({ uid, date, value: i === 3 && date === d2 ? 'am' : 'all', note: '' });
     }

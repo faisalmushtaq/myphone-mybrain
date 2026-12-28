@@ -3,7 +3,8 @@
 // what the Cloud Function stored, and that the security rules refuse what
 // they should.
 //
-//   node scripts/emulator-e2e.mjs
+//   node scripts/emulator-e2e.mjs                 both studies
+//   STAGE=family node scripts/emulator-e2e.mjs    the schools study only (runs on GitHub after every change: journey.yml)
 //
 // Needs: firebase-tools on PATH, Java (Firestore emulator), the functions
 // package installed and built (npm --prefix firebase/functions install && npm
@@ -36,11 +37,14 @@ if (process.env.MPMB_E2E_INNER !== '1') {
     VITE_FIREBASE_AUTH_DOMAIN: `${PROJECT}.firebaseapp.com`,
     VITE_FIREBASE_STORAGE_BUCKET: BUCKET,
   };
-  execSync('npx vite build --mode emulator --outDir dist-emulator', { cwd: root, stdio: 'inherit', env });
-  execSync('npx vite build --mode emulator --outDir dist-emulator-finder', { cwd: root, stdio: 'inherit', env: { ...env, VITE_MPMB_ADDRESS_LOOKUP: 'on' } });
+  // SKIP_BUILD=1 uses the last builds, when only this script has changed.
+  if (!process.env.SKIP_BUILD) {
+    execSync('npx vite build --mode emulator --outDir dist-emulator', { cwd: root, stdio: 'inherit', env });
+    execSync('npx vite build --mode emulator --outDir dist-emulator-finder', { cwd: root, stdio: 'inherit', env: { ...env, VITE_MPMB_ADDRESS_LOOKUP: 'on' } });
+  }
   const addresses = fakeIdealPostcodes(ADDRESS_PORT);
   console.log('Starting the emulator suite…');
-  const result = spawn('firebase', ['emulators:exec', '--project', PROJECT, '--only', 'auth,functions,firestore,storage', `MPMB_E2E_INNER=1 node ${path.join(root, 'scripts/emulator-e2e.mjs')}`], {
+  const result = spawn('firebase', ['emulators:exec', '--project', PROJECT, '--only', 'auth,functions,firestore,storage', `MPMB_E2E_INNER=1 STAGE=${process.env.STAGE ?? ''} node ${path.join(root, 'scripts/emulator-e2e.mjs')}`], {
     cwd: path.join(root, 'firebase'),
     stdio: 'inherit',
     // The functions emulator passes its environment on, so the address finder asks the stand-in.
@@ -111,7 +115,14 @@ async function answerContact(pg, answer = 'No') {
 
 async function inner() {
   const require = createRequire(import.meta.url);
-  const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? '/opt/node22/lib/node_modules/playwright');
+  // Whichever Playwright this machine has, with the browser that belongs to it.
+  let playwright;
+  try {
+    playwright = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+  } catch {
+    playwright = require('/opt/node22/lib/node_modules/playwright');
+  }
+  const { chromium } = playwright;
   const functionsModules = path.join(root, 'firebase/functions/node_modules');
   const admin = createRequire(path.join(functionsModules, 'x.js'));
   const { initializeApp } = admin('firebase-admin/app');
@@ -126,18 +137,23 @@ async function inner() {
   const db = getFirestore();
   const bucket = getStorage().bucket();
 
+  const FAMILY_DONE = new Error('family stage done');
   const failures = [];
   const ok = (name, cond, detail = '') => {
     console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
     if (!cond) failures.push(name);
   };
 
+  // The forms as the server has them, so the checks follow a new version by themselves.
+  const forms = await import(path.join(root, 'firebase/functions/lib/forms.js'));
+  const labForm = (group) => forms.labConsentForms[group];
+
   // Serve the emulator builds.
   const server = spawn('python3', ['-m', 'http.server', String(PORT), '-d', path.join(root, 'dist-emulator')], { stdio: 'ignore' });
   const finderServer = spawn('python3', ['-m', 'http.server', String(FINDER_PORT), '-d', path.join(root, 'dist-emulator-finder')], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 1200));
 
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   // A fake microphone (a test tone), for MyStory's spoken answers.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['microphone'] });
   const page = await context.newPage();
@@ -150,6 +166,8 @@ async function inner() {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ body: '', contentType: 'text/css' }));
+  // A step that has not come in 20 seconds is not coming.
+  page.setDefaultTimeout(12_000);
 
   // Draws on the page the locator belongs to (a second device has its own mouse).
   /** Under 16, the parent is first asked whether the young person has a phone of their own (9 October 2026): "Yes" for these journeys. */
@@ -267,7 +285,7 @@ async function inner() {
     // One set, facts first (15 October 2026): when Kai got a phone and started on social media, then time and apps, sleep, effects, and the
     // open question last. Ages older than Kai is now are not offered.
     const step = async (n, act) => {
-      await page.locator('.mpmb-quiz__count', { hasText: `Question ${n} of 15` }).waitFor();
+      await page.locator('.mpmb-quiz__count', { hasText: `Question ${n} of 17` }).waitFor();
       await act();
     };
     const tap = (label) => page.getByRole('button', { name: label, exact: true }).click();
@@ -301,7 +319,11 @@ async function inner() {
     await step(13, () => tap('Sometimes'));
     await step(14, async () => ok('how concerned the parent is comes near the end, after the facts', (await page.getByRole('heading', { name: /How concerned are you about Kai’s phone use\?/ }).count()) === 1));
     await tap('Somewhat');
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 15 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 15 of 17' }).waitFor();
+    // The planned social media ban: two questions, since 10 November 2026.
+    await step(15, () => tap('Support'));
+    await step(16, () => tap('No real effect'));
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 17 of 17' }).waitFor();
     ok('the last question is the open one, and only it says Continue', (await page.getByRole('heading', { name: /Is there anything else you’d like to tell us about Kai’s phone use\?/ }).count()) === 1 && (await page.getByRole('button', { name: 'Continue', exact: true }).count()) === 1 && (await page.getByRole('heading', { name: /Some more questions/ }).count()) === 0);
     await page.getByRole('textbox').fill('Mostly YouTube, often late at night.');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -363,7 +385,7 @@ async function inner() {
     const surveys = await db.collection('surveys').where('participantId', '==', submission.participantId).get();
     const quick = surveys.docs.filter((doc) => doc.data().formId === 'mpmb-parent-perceptions');
     const more = surveys.docs.filter((doc) => doc.data().formId === 'mpmb-parent-phone-use');
-    ok('parent’s longer questions kept in their own record, answered in the same set as the quick ones', more.length === 1 && more[0].id === submission.moreSurveyId && more[0].data().status === 'completed' && more[0].data().responses?.['own-phone-age']?.value === '12' && more[0].data().responses?.['social-media-age']?.value === '11' && more[0].data().formVersion === '0.8-draft' && more[0].data().responses?.['ai-use']?.value === 'weekly', JSON.stringify({ n: more.length, id: submission.moreSurveyId ?? null }));
+    ok('parent’s longer questions kept in their own record, answered in the same set as the quick ones', more.length === 1 && more[0].id === submission.moreSurveyId && more[0].data().status === 'completed' && more[0].data().responses?.['own-phone-age']?.value === '12' && more[0].data().responses?.['social-media-age']?.value === '11' && more[0].data().formVersion === forms.parentMoreForm.version && more[0].data().responses?.['ai-use']?.value === 'weekly', JSON.stringify({ n: more.length, id: submission.moreSurveyId ?? null }));
     ok('parent’s questions stored as research data without names, in one record that the answers filled as they came', survey && !JSON.stringify(survey).includes('Patel') && survey.status === 'completed' && survey.responses?.concern?.value === 'somewhat' && survey.responses?.['anything-else']?.value === 'Mostly YouTube, often late at night.' && survey.responses?.['social-media-time']?.value === '1-2' && Object.keys(survey.responses).length === 5 && survey.version === submission.version && quick.length === 1 && submission.surveyId === partWayId && quick[0].id === submission.surveyId, JSON.stringify({ version: survey?.version, n: quick.length, same: submission.surveyId === partWayId }));
     const donation = (await db.collection('donations').doc(submission.donationIds[0]).get()).data();
     ok('donation record has no names, carries the agreement and quality checks', donation && !JSON.stringify(donation).includes('Patel') && donation.images.length === 2 && donation.images[0].redacted === true && donation.agreement?.via === 'action' && ['accepted', 'review'].includes(donation.images[0].quality?.verdict));
@@ -416,9 +438,11 @@ async function inner() {
     const behTsv = await readExport('schools/donations/sub-00001/ses-01/beh/sub-00001_ses-01_task-screentime_beh.tsv');
     const description = JSON.parse(await readExport('schools/donations/dataset_description.json'));
     ok('export ran and counted the records', exportRes.status === 200 && manifest.counts?.participants === 1 && manifest.counts?.consents === 1 && manifest.counts?.sessions === 1 && manifest.counts?.screenshots === 2 && manifest.counts?.signatures === 2 && manifest.counts?.enquiries === 1, JSON.stringify(manifest.counts));
-    ok('BIDS dataset is de-identified and labelled sub-00001', description.BIDSVersion && participantsTsv.startsWith('participant_id\tage\t') && participantsTsv.includes('sub-00001\t13\tYear 8\tDUA') && !participantsTsv.includes('Patel') && phenotypeTsv.includes('sub-00001\tsomewhat') && !phenotypeTsv.includes('Patel') && !behTsv.includes('Patel'));
+    const [columns, ...rows] = participantsTsv.trim().split('\n').map((l) => l.split('\t'));
+    const kai = rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]]))).find((r) => r.participant_id === 'sub-00001');
+    ok('BIDS dataset is de-identified and labelled sub-00001', description.BIDSVersion && kai?.age === '13' && kai?.year_group === 'Year 8' && kai?.site === 'DUA' && !('first_name' in kai) && !('date_of_birth' in kai) && !participantsTsv.includes('Patel') && phenotypeTsv.includes('sub-00001\tsomewhat') && !phenotypeTsv.includes('Patel') && !behTsv.includes('Patel'));
     ok('identifying folder holds the key, with the address, and the statements, with no choices among them', keyTsv.includes('sub-00001\t') && keyTsv.includes('Kai\tPatel') && keyTsv.includes('1 Long Lane, Leeds') && statementsTsv.includes('sub-00001\t1\tanswers\t') && !statementsTsv.includes('\trecontact\t') && !statementsTsv.includes('\tphone-use\t'));
-    ok('screenshots sit under sourcedata and signatures under identifying, named by label and session', exportedNames.filter((n) => n.startsWith('schools/donations/sourcedata/sub-00001/ses-01/sub-00001_ses-01_task-screentime_run-0')).length === 2 && exportedNames.filter((n) => n.startsWith('schools/identifying/signatures/sub-00001/sub-00001_')).length === 2 && exportedNames.includes('schools/donations/sub-00001/sub-00001_sessions.tsv') && exportedNames.includes('schools/donations/README') && exportedNames.includes('schools/README.md') && exportedNames.includes('manifest.json') && exportedNames.every((n) => n === 'README.md' || n === 'manifest.json' || n === 'DATA HEALTH.txt' || n === 'data-health.json' || n.startsWith('schools/') || n.startsWith('social-media-break/') || n.startsWith('website-usage/')));
+    ok('screenshots sit under sourcedata and signatures under identifying, named by label and session', exportedNames.filter((n) => n.startsWith('schools/donations/sourcedata/sub-00001/ses-01/sub-00001_ses-01_task-screentime_run-0')).length === 2 && exportedNames.filter((n) => n.startsWith('schools/identifying/signatures/sub-00001/sub-00001_')).length === 2 && exportedNames.includes('schools/donations/sub-00001/sub-00001_sessions.tsv') && exportedNames.includes('schools/donations/README') && exportedNames.includes('schools/README.md') && exportedNames.includes('manifest.json') && exportedNames.every((n) => n === 'README.md' || n === 'manifest.json' || n === 'DATA HEALTH.txt' || n === 'data-health.json' || n.startsWith('schools/') || n.startsWith('social-media-break/') || n.startsWith('website-usage/') || n.startsWith('linkage/') || n.startsWith('staff-portal/')));
     const healthNote = exportedNames.includes('DATA HEALTH.txt') ? String((await exportsBucket.file("DATA HEALTH.txt").download())[0]) : '';
     ok('the data health check is written beside the data and finds nothing wrong', healthNote.includes('Everything checks out') && (await db.collection('health').doc('latest').get()).data()?.ok === true, healthNote.slice(0, 400));
     ok('the manifest says the run is complete: nothing still to copy, nothing failed', manifest.status === 'complete' && manifest.binaryBacklog === 0 && Array.isArray(manifest.copyFailures) && manifest.copyFailures.length === 0 && manifest.unpackFailures?.length === 0 && manifest.writeFailures?.length === 0, JSON.stringify({ status: manifest.status, backlog: manifest.binaryBacklog, copyFailures: manifest.copyFailures, writeFailures: manifest.writeFailures }));
@@ -477,6 +501,9 @@ async function inner() {
     await page.getByLabel('Date of birth', { exact: true }).fill('2012-09-02');
     await page.getByLabel('School', { exact: true }).selectOption('DUA');
     await page.getByLabel('Year group').selectOption('Year 9');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('mother');
     await page.getByLabel('Your home address').fill('22 Park Road, Bradford');
     await page.getByLabel('Your mobile number').fill('07700 900456');
@@ -547,6 +574,9 @@ async function inner() {
     await page.getByLabel('Date of birth', { exact: true }).fill('2013-03-14');
     await page.getByLabel('School', { exact: true }).selectOption('GSAL');
     await page.getByLabel('Year group').selectOption('Year 9');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('father');
     await page.getByLabel('Your home address').fill('5 Mill Street, Leeds');
     await page.getByLabel('Your mobile number').fill('07700 900456');
@@ -657,6 +687,9 @@ async function inner() {
     await page.getByLabel('Last name', { exact: true }).fill('Shaw');
     await page.getByLabel('Date of birth', { exact: true }).fill(yearsAgo(13, '02-11'));
     await page.getByLabel('Year group').selectOption('Year 8');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('father');
     await page.getByLabel('Your home address').fill('3 Elm Row, Leeds');
     await page.getByLabel('Your mobile number').fill('07700 900789');
@@ -697,6 +730,9 @@ async function inner() {
     await page.getByLabel('Last name', { exact: true }).fill('Brown');
     await page.getByLabel('Date of birth', { exact: true }).fill(yearsAgo(14));
     await page.getByLabel('Year group').selectOption('Year 9');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('mother');
     await page.getByLabel('Your home address').fill('9 Hill View, Leeds');
     await page.getByLabel('Your mobile number').fill('07700 900456');
@@ -714,21 +750,21 @@ async function inner() {
     await page.locator('.mpmb-quiz__count', { hasText: /Getting started · Question 1 of \d+/ }).waitFor();
     ok('the age at their own phone goes down to “Under 5”, year by year, up to Lily’s age now (14), with “I can’t remember / I don’t know”', (await page.locator('.mpmb-quiz__option').count()) === 12 && (await page.getByRole('button', { name: '15 or older', exact: true }).count()) === 0 && (await page.getByRole('button', { name: 'They don’t have their own' }).count()) === 0 && (await page.getByRole('button', { name: 'Under 5', exact: true }).count()) === 1 && (await page.getByRole('button', { name: '7', exact: true }).count()) === 1 && (await page.getByRole('button', { name: 'I can’t remember / I don’t know', exact: true }).count()) === 1);
     await page.getByRole('button', { name: '12', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 2 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 2 of 17' }).waitFor();
     ok('the longer questions ask when they started on social media, in plain words, naming the apps', (await page.getByRole('heading', { name: /How old was Lily when they started using social media, like TikTok/ }).count()) === 1);
     await page.getByRole('button', { name: '11', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 3 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 3 of 17' }).waitFor();
     await page.getByRole('button', { name: 'More than 3, up to 4 hours', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 4 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 4 of 17' }).waitFor();
     await page.getByRole('button', { name: 'Skip this question' }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 5 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 5 of 17' }).waitFor();
     await page.getByRole('button', { name: 'Skip this question' }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 6 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 6 of 17' }).waitFor();
     await page.getByRole('button', { name: 'TikTok', exact: true }).click();
     await page.getByRole('button', { name: 'YouTube', exact: true }).click();
-    ok('more than one app can be chosen: both stay ticked, and the question waits for Next', (await page.locator('.mpmb-quiz__count', { hasText: 'Question 6 of 15' }).count()) === 1 && (await page.getByRole('button', { name: 'TikTok', exact: true }).getAttribute('aria-pressed')) === 'true' && (await page.getByRole('button', { name: 'YouTube', exact: true }).getAttribute('aria-pressed')) === 'true');
+    ok('more than one app can be chosen: both stay ticked, and the question waits for Next', (await page.locator('.mpmb-quiz__count', { hasText: 'Question 6 of 17' }).count()) === 1 && (await page.getByRole('button', { name: 'TikTok', exact: true }).getAttribute('aria-pressed')) === 'true' && (await page.getByRole('button', { name: 'YouTube', exact: true }).getAttribute('aria-pressed')) === 'true');
     await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 7 of 15' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 7 of 17' }).waitFor();
     await page.getByRole('button', { name: 'Skip these questions' }).click();
     await page.getByRole('heading', { name: /Can we have Lily’s screen time/ }).waitFor();
     await page.locator('#phone-source-none').check();
@@ -740,7 +776,7 @@ async function inner() {
     const noConsent = no?.consentId ? (await db.collection('consents').doc(no.consentId).get()).data() : null;
     const noMore = no?.moreSurveyId ? (await db.collection('surveys').doc(no.moreSurveyId).get()).data() : null;
     const noAssent = no?.assentId ? (await db.collection('assents').doc(no.assentId).get()).data() : null;
-    ok('after the parent’s no: no screen time, no agreement asked of the young person, and the longer answers kept, apps and all', no?.phoneSource === 'none' && no?.selfConsent === false && !noConsent?.responses?.['phone-use'] && noAssent?.status === 'not-started' && noMore?.formId === 'mpmb-parent-phone-use' && noMore?.formVersion === '0.8-draft' && noMore?.responses?.['own-phone-age']?.value === '12' && noMore?.responses?.['social-media-age']?.value === '11' && noMore?.responses?.['school-day-time']?.value === '3-4' && noMore?.responses?.['top-app']?.value === 'tiktok;youtube' && !noMore?.responses?.['weekend-time'] && !JSON.stringify(noMore).includes('Brown'), JSON.stringify({ phoneSource: no?.phoneSource, more: noMore?.responses }));
+    ok('after the parent’s no: no screen time, no agreement asked of the young person, and the longer answers kept, apps and all', no?.phoneSource === 'none' && no?.selfConsent === false && !noConsent?.responses?.['phone-use'] && noAssent?.status === 'not-started' && noMore?.formId === 'mpmb-parent-phone-use' && noMore?.formVersion === forms.parentMoreForm.version && noMore?.responses?.['own-phone-age']?.value === '12' && noMore?.responses?.['social-media-age']?.value === '11' && noMore?.responses?.['school-day-time']?.value === '3-4' && noMore?.responses?.['top-app']?.value === 'tiktok;youtube' && !noMore?.responses?.['weekend-time'] && !JSON.stringify(noMore).includes('Brown'), JSON.stringify({ phoneSource: no?.phoneSource, more: noMore?.responses }));
     await page.getByRole('button', { name: /Everything is right/ }).click();
     await page.getByRole('heading', { name: 'Would you share Lily’s screen time after all?' }).waitFor();
     ok('one last prompt after the parent’s no, which can stay a no', (await page.getByRole('button', { name: 'Yes, share it' }).count()) === 1);
@@ -755,6 +791,9 @@ async function inner() {
     await page.getByLabel('Last name', { exact: true }).fill('Green');
     await page.getByLabel('Date of birth', { exact: true }).fill(yearsAgo(12));
     await page.getByLabel('Year group').selectOption('Year 7');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('father');
     await page.getByLabel('Your home address').fill('4 Park Road, Leeds');
     await page.getByLabel('Your mobile number').fill('07700 900456');
@@ -773,10 +812,10 @@ async function inner() {
     ok('without a phone, their own questions instead of the quick and the longer ones', (await page.getByRole('heading', { name: /Why doesn’t Ivy have a phone of their own\?/ }).count()) === 1);
     await page.getByRole('button', { name: 'We think they’re too young' }).click();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 2 of 8' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 2 of 10' }).waitFor();
     ok('when Ivy (12) will get a phone offers no age younger than Ivy is now', (await page.getByRole('button', { name: '11', exact: true }).count()) === 0 && (await page.getByRole('button', { name: '12', exact: true }).count()) === 1 && (await page.getByRole('button', { name: '16 or older', exact: true }).count()) === 1);
     await page.getByRole('button', { name: '13', exact: true }).click();
-    await page.locator('.mpmb-quiz__count', { hasText: 'Question 3 of 8' }).waitFor();
+    await page.locator('.mpmb-quiz__count', { hasText: 'Question 3 of 10' }).waitFor();
     await page.getByRole('button', { name: 'Skip these questions' }).click();
     await page.getByRole('heading', { name: /Check what you’ve sent/ }).waitFor();
     await page.locator('.mpmb-save', { hasText: 'Everything so far is saved.' }).waitFor({ timeout: 60000 });
@@ -882,6 +921,8 @@ async function inner() {
     ok('nobody can book without consent on file', await stranger(() => httpsCallable(fns, 'bookLabSlot')({ participantCode: 'MP33CE17327FF2', visits: [{ visit: 1, slotId: 'abc' }, { visit: 2, slotId: 'def' }], email: 'x@example.com', mobile: '07700 900123', smsReminders: false, client })));
     const icsStamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
+    // STAGE=family stops here: the schools study from start to finish (the form, coming back later, the export, the team's pages).
+    if (process.env.STAGE === 'family') throw FAMILY_DONE;
     await page.goto(`http://127.0.0.1:${PORT}/lab.html`);
     await page.getByRole('heading', { name: /Take part in the social media break study/ }).waitFor();
     await snap('welcome');
@@ -913,8 +954,9 @@ async function inner() {
     await snap('information');
     await page.getByRole('button', { name: 'I have read this' }).click();
     await page.getByRole('heading', { name: /Your consent to take part/ }).waitFor();
-    for (const id of ['read-information', 'involves', 'voluntary', 'data-kept', 'donation-required', 'publication', 'data-protection', 'take-part']) await page.locator(`#lab-stmt-${id}`).check();
-    await page.locator('#lab-stmt-link-records-declined').check();
+    for (const st of labForm('break').statements.filter((x) => x.kind === 'required')) await page.locator(`#lab-stmt-${st.id}`).check();
+    ok('linkage is not asked for: only whether we may ask in future (break)', (await page.locator('#lab-stmt-link-records-agreed').count()) === 0);
+    await page.locator('#lab-stmt-recontact-linkage-declined').check();
     ok('the consent starts with the name already given', (await page.getByLabel('Your full name', { exact: true }).inputValue()) === 'Jane Smith');
     await draw(page.locator('#lab-signature'), [[0.15, 0.6], [0.4, 0.3], [0.7, 0.7]]);
     await snap('consent');
@@ -957,7 +999,7 @@ async function inner() {
     const labConsent = labParticipant?.consentId ? (await db.collection('labConsents').doc(labParticipant.consentId).get()).data() : null;
     const signUpContact = (await db.collection('labContacts').doc('MP2670FF90A5F2').get()).data();
     ok('the mobile number from sign-up is kept with the contact details (international form, texts on), not in the consent', signUpContact?.mobile === '+447700900123' && signUpContact?.smsReminders === true && !signUpContact?.email && !/7700 ?900 ?123/.test(JSON.stringify(labConsent ?? {})), JSON.stringify(signUpContact));
-    ok('lab consent record complete, every statement agreed, drawn signature under signatures/lab/', labConsent?.typedName === 'Jane Smith' && Object.keys(labConsent?.responses ?? {}).length === 9 && labConsent?.responses?.['data-kept']?.response === 'agreed' && labConsent?.responses?.['link-records']?.response === 'declined' && labConsent?.signature?.image?.path?.startsWith('signatures/lab/MP2670FF90A5F2/') && labConsent?.formVersion === '2.1-draft' && labConsent?.informationVersion === '2.2');
+    ok('lab consent record complete, every statement agreed, drawn signature under signatures/lab/', labConsent?.typedName === 'Jane Smith' && Object.keys(labConsent?.responses ?? {}).length === labForm('break').statements.length && labConsent?.responses?.['data-kept']?.response === 'agreed' && !labConsent?.responses?.['link-records'] && labConsent?.responses?.['recontact-linkage']?.response === 'declined' && labConsent?.signature?.image?.path?.startsWith('signatures/lab/MP2670FF90A5F2/') && labConsent?.formVersion === labForm('break').version && labConsent?.informationVersion === forms.labInformationVersions.break);
     ok('the four details are kept with the consent, tidied, and the ID is the documented one', labConsent?.codeParts?.firstName === 'Jane' && labConsent?.codeParts?.lastName === 'Smith' && labConsent?.codeParts?.dateOfBirth === '2005-03-14' && labConsent?.codeParts?.postcode === 'LS2 9JT' && labConsent?.participantCode === 'MP2670FF90A5F2', JSON.stringify(labConsent?.codeParts));
     ok('the participant row carries no name', !JSON.stringify(labParticipant).includes('Jane'));
 
@@ -1446,8 +1488,9 @@ async function inner() {
     await cp.getByRole('button', { name: 'I have read this' }).click();
     await cp.getByRole('heading', { name: /Your consent to take part/ }).waitFor();
     ok('the control consent says the visits are about 30 days apart with social media as usual, and nothing about a break', (await cp.getByText(/use my phone and social media as I normally would/).count()) === 1 && (await cp.getByText(/30-day social media break using Brick/).count()) === 0);
-    for (const id of ['read-information', 'involves', 'voluntary', 'data-kept', 'donation-required', 'publication', 'data-protection', 'take-part']) await cp.locator(`#lab-stmt-${id}`).check();
-    await cp.locator('#lab-stmt-link-records-declined').check();
+    for (const st of labForm('control').statements.filter((x) => x.kind === 'required')) await cp.locator(`#lab-stmt-${st.id}`).check();
+    ok('linkage is not asked for: only whether we may ask in future (control)', (await cp.locator('#lab-stmt-link-records-agreed').count()) === 0);
+    await cp.locator('#lab-stmt-recontact-linkage-declined').check();
     await draw(cp.locator('#lab-signature'), [[0.15, 0.6], [0.4, 0.3], [0.7, 0.7]]);
     await answerContact(cp);
     await cp.getByRole('button', { name: 'Confirm and sign' }).click();
@@ -1455,7 +1498,7 @@ async function inner() {
     const controlRow = (await db.collection('labParticipants').where('group', '==', 'control').get()).docs[0];
     const controlCode = controlRow?.id;
     const controlConsent = controlRow ? (await db.collection('labConsents').doc(controlRow.data().consentId).get()).data() : null;
-    ok('the control participant is kept as the control group, on the control consent form and information sheet', Boolean(controlCode) && controlConsent?.formId === 'mpmb-lab-consent-control' && controlConsent?.group === 'control' && controlConsent?.informationVersion === '2.2-control' && controlConsent?.formVersion === '1.1', JSON.stringify({ controlCode, form: controlConsent?.formId }));
+    ok('the control participant is kept as the control group, on the control consent form and information sheet', Boolean(controlCode) && controlConsent?.formId === 'mpmb-lab-consent-control' && controlConsent?.group === 'control' && controlConsent?.informationVersion === forms.labInformationVersions.control && controlConsent?.formVersion === labForm('control').version, JSON.stringify({ controlCode, form: controlConsent?.formId }));
     // No check-in for controls (22 October 2026): the page says so, and the server refuses one.
     await cp.goto(`http://127.0.0.1:${PORT}/lab.html?flow=checkin&group=control&code=${controlCode}`);
     await cp.getByRole('button', { name: 'Continue' }).click();
@@ -1645,6 +1688,9 @@ async function inner() {
     await page.getByLabel('Last name', { exact: true }).fill('Hughes');
     await page.getByLabel('Date of birth', { exact: true }).fill(yearsAgo(13));
     await page.getByLabel('Year group').selectOption('Year 8');
+    // The parent's own details are the next screen (28 December 2026).
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Your details.' }).waitFor();
     await page.getByLabel('Your relationship to the young person').selectOption('father');
     await page.getByLabel('Your postcode').fill('ls6 1ab');
     await page.getByRole('button', { name: 'Find your address' }).click();
@@ -1756,9 +1802,11 @@ async function inner() {
       await getBytes(ref(webStorage, `quarantine/${user.uid}/223e4567-e89b-12d3-a456-426614174000`));
     }));
   } catch (e) {
-    console.log('E2E ERROR', e.message);
-    await page.screenshot({ path: path.join(root, 'dist-emulator', 'failure.png'), fullPage: true }).catch(() => {});
-    failures.push('journey');
+    if (e !== FAMILY_DONE) {
+      console.log('E2E ERROR', e.message);
+      await page.screenshot({ path: path.join(root, 'dist-emulator', 'failure.png'), fullPage: true }).catch(() => {});
+      failures.push('journey');
+    }
   } finally {
     await browser.close();
     server.kill();

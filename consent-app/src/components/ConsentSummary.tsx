@@ -79,7 +79,7 @@ export function ConsentSummary({ onChange, detailed = false }: Props) {
   const relationship = guardian.relationship === 'other' ? guardian.relationshipOther : relationships.find((r) => r.id === guardian.relationship)?.label ?? '';
   const childName = identity.firstName.trim() || 'the young person';
   const show = (value: string) => (reveal || detailed ? value : mask(value));
-  const guardianStep: StepId = state.route === 'parent' ? 'child-details' : 'parent-details';
+  const guardianStep: StepId = 'parent-details';
 
   const section = (title: string, step: StepId | null, kind: 'identity' | 'record' | 'research', body: React.ReactNode) => (
     <section className={`mpmb-summary mpmb-summary--${kind}`} aria-labelledby={`summary-${step ?? title}`}>

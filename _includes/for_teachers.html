@@ -1,0 +1,74 @@
+<!-- For staff at schools already taking part (28 December 2026): these were spread over each school's page, the schools page and the links we email. The lists are the schools page's own (_data/audience.yml), so the two cannot disagree. -->
+<section class="section teachers-hub">
+  <div class="container">
+    <ul class="teacher-tasks" role="list">
+      <li class="info-panel">
+        <h2>Tell families</h2>
+        <p>Your school has its own page, at the address we sent you (such as myphonemybrain.com/your-school). Open “For school staff” at the bottom of it for ready-made messages to copy, and the information sheet to print.</p>
+        <p><a class="text-link" href="{{ '/contact/?topic=Taking%20part%20as%20a%20school' | relative_url }}">Lost the address? Ask us &nbsp;&rarr;</a></p>
+      </li>
+      <li class="info-panel">
+        <h2>Send class lists</h2>
+        <p>Use the password we gave your school. Please don’t send class lists by email.</p>
+        <p><a class="text-link" href="{{ '/schools/upload/' | relative_url }}">Send a class list &nbsp;&rarr;</a></p>
+      </li>
+      <li class="info-panel">
+        <h2>Check who is visiting</h2>
+        <p>See the DBS details of the researchers coming to your school. You need your school’s password.</p>
+        <p><a class="text-link" href="{{ '/schools/dbs/' | relative_url }}">See DBS details &nbsp;&rarr;</a></p>
+      </li>
+      <li class="info-panel">
+        <h2>Ask us</h2>
+        <p>{{ site.contact_name }} is your contact for the study. We reply within five working days.</p>
+        <p><a class="text-link" href="mailto:{{ site.email }}">{{ site.email }}</a></p>
+      </li>
+    </ul>
+
+    <div class="schools-hub__folds">
+      <details class="info-fold" id="before" open>
+        <summary><h2>Before the visit</h2></summary>
+        <div class="info-fold__body">
+          <ul class="info-checklist">
+            <li>Send families the message and your school’s link.</li>
+            <li>Send us the class lists.</li>
+            <li>Tell us who your safeguarding contact is, and send us your safeguarding, health and safety policies.</li>
+            <li>Pass on any opt-outs parents give you to {{ site.contact_name }}.</li>
+            <li>Book a classroom, and a private room nearby.</li>
+            {% for item in site.data.audience.for_schools.getting_ready %}<li>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </details>
+      <details class="info-fold" id="on-the-day">
+        <summary><h2>On the day</h2></summary>
+        <div class="info-fold__body">
+          <ol class="school-steps">
+            {% for step in site.data.audience.for_schools.session_steps %}<li>{{ step }}</li>
+            {% endfor %}
+          </ol>
+          <p class="school-landing__note">{{ site.data.audience.for_schools.session_note }}</p>
+        </div>
+      </details>
+      <details class="info-fold" id="safeguarding">
+        <summary><h2>Safeguarding</h2></summary>
+        <div class="info-fold__body">
+          <ul class="info-checklist">
+            {% for item in site.data.audience.for_schools.safeguarding %}<li>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </details>
+      <details class="info-fold" id="parents-ask">
+        <summary><h2>If a parent asks</h2></summary>
+        <div class="info-fold__body">
+          <ul class="info-checklist">
+            <li><strong>“Do I have to do anything?”</strong> Not for the workshop. The online form about phone use is a separate choice, and takes about 10 minutes.</li>
+            <li><strong>“How do I opt out?”</strong> They email {{ site.contact_name }} at <a href="mailto:{{ site.email }}">{{ site.email }}</a>, or tell you and you pass it on.</li>
+            <li><strong>“Will school see the answers?”</strong> No. Teachers never see a pupil’s answers, recordings or screenshots, except where there is a safeguarding concern.</li>
+            <li><strong>Anything else:</strong> the <a href="{{ '/information/' | relative_url }}">information sheet</a> starts with a one-minute summary, and there are <a href="{{ '/faq/' | relative_url }}">questions and answers</a>.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>

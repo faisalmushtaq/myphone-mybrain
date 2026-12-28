@@ -299,8 +299,8 @@ async function inner() {
       });
       await t('consent', async () => {
         await page.getByRole('heading', { name: /Your consent to take part/ }).waitFor();
-        for (const id of ['read-information', 'involves', 'voluntary', 'data-kept', 'donation-required', 'publication', 'data-protection', 'take-part']) await page.locator(`#lab-stmt-${id}`).check();
-        await page.locator(p.i % 3 ? '#lab-stmt-link-records-declined' : '#lab-stmt-link-records-agreed').check();
+        for (const id of ['read-information', 'involves', 'voluntary', 'data-kept', 'donation-required', 'mystory-ai', 'mystory-kept', 'publication', 'open-data', 'data-protection', 'no-linking-now', 'take-part']) await page.locator(`#lab-stmt-${id}`).check();
+        await page.locator(p.i % 3 ? '#lab-stmt-recontact-linkage-declined' : '#lab-stmt-recontact-linkage-agreed').check();
         await draw(page, '#lab-signature');
         const sign = page.getByRole('button', { name: 'Confirm and sign' });
         await sign.click();

@@ -1,3 +1,4 @@
+import './limits.js';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, type DocumentData, type DocumentReference, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';

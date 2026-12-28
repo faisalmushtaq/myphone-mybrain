@@ -34,6 +34,30 @@ export interface DashboardData {
   } | null;
 }
 
+/** What to tell a school about its own families: how many forms, never who, what they answered, or a number under five. */
+export const schoolUpdate = (name: string, started: number) =>
+  `So far, ${started < 5 ? 'fewer than five' : started} families at ${name} have filled in the MyPhone/MyBrain form. If you can, please send families the link again: a short reminder makes a real difference. Thank you.`;
+
+function SchoolUpdate({ name, started }: { name: string; started: number }) {
+  const [copied, setCopied] = useState(false);
+  const text = schoolUpdate(name, started);
+  return (
+    <button
+      type="button"
+      className="mpmb-textlink"
+      aria-label={`Copy an update for ${name}`}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => setCopied(true),
+          () => window.prompt('Copy this message:', text),
+        );
+      }}
+    >
+      {copied ? 'Copied' : 'Copy an update'}
+    </button>
+  );
+}
+
 /**
  * The data health check at the top of each study's dashboard (17 October 2026): checked with the hourly export, the
  * records against each other and the stored files. Fine is one line; a problem is shown in full, with what to do.
@@ -245,6 +269,7 @@ export function Dashboard({ staff, study }: { staff: Staff; study: 'schools' | '
                   <th scope="col">Said yes</th>
                   <th scope="col">Screen time sent</th>
                   <th scope="col">Sent, of forms</th>
+                  <th scope="col">Tell the school</th>
                 </tr>
               </thead>
               <tbody>
@@ -256,11 +281,14 @@ export function Dashboard({ staff, study }: { staff: Staff; study: 'schools' | '
                       <td>{r.yes}</td>
                       <td>{r.sent}</td>
                       <td>{pct(r.sent, r.started)}</td>
+                      <td>
+                        <SchoolUpdate name={r.name} started={r.started} />
+                      </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={5}>No forms yet.</td>
+                    <td colSpan={6}>No forms yet.</td>
                   </tr>
                 )}
               </tbody>

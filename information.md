@@ -15,12 +15,27 @@ page_intro: "You’re reading this because your child’s school is taking part 
   <div class="container narrow-content">
     <div class="info-sheet__start">
       <div class="participant-next-step" id="share">
-        <h3>What we need from you: share your child’s screen time.</h3>
+        <h2>What we need from you: share your child’s screen time.</h2>
         <a class="btn btn-primary" href="{{ '/take-part/consent/?who=parent' | relative_url }}">Start now &nbsp;→</a>
         <p>About 10 minutes online: a few questions about your child’s phone and, if you are happy to, their screen time. Please do it as soon as you can. Nothing else is needed: your child is already invited to the workshop.</p>
         <a class="text-link" href="{{ '/take-part/consent/?finish' | relative_url }}">Started already? Finish with your reference &nbsp;→</a>
         <p class="participant-next-step__optout">Don’t want your child to take part? <a href="#opting-out">How to opt out</a></p>
       </div>
+    </div>
+
+    <!-- A summary of the sheet below, in shorter sentences (28 December 2026). It adds nothing: change it whenever the sheet changes. -->
+    <div class="info-minute" id="in-one-minute">
+      <h2>The study in one minute</h2>
+      <ul>
+        <li><strong>What it is.</strong> A University of Leeds study of how young people’s phones relate to their brains, learning and wellbeing.</li>
+        <li><strong>At school.</strong> Your child’s class is invited to a workshop. Pupils learn how the brain works, wear a headset that records brain activity (EEG), do a computer task and answer short surveys. EEG is safe and painless. It cannot read thoughts.</li>
+        <li><strong>Your child’s choice.</strong> You don’t need to do anything for your child to take part. They can say no to any part, or stop at any time.</li>
+        <li><strong>Your part.</strong> Online, you answer a few questions about your child’s phone. You can also share screenshots of their screen time. This is up to you.</li>
+        <li><strong>Opting out.</strong> Email us, or tell the school. <a href="#opting-out">How to opt out</a>.</li>
+        <li><strong>Privacy.</strong> Answers are kept under a code, not a name. Teachers never see them. The one exception is a <a href="#wellbeing">safeguarding concern</a>. We never sell data.</li>
+        <li><strong>Health and school records.</strong> We are not asking to link these now, and nothing is linked now. We intend to ask you in future. <a href="#linking">More about linking</a>.</li>
+        <li><strong>Changing your mind.</strong> You can do this at any time, without giving a reason. <a href="#changing-your-mind">How</a>.</li>
+      </ul>
     </div>
 
     <h2 class="info-sheet__more-heading">Want to know more?</h2>
@@ -263,7 +278,7 @@ page_intro: "You’re reading this because your child’s school is taking part 
       <p>Email Dr Sarmad Ali, the study’s contact, at <a href="mailto:S.A.Ali1@leeds.ac.uk">S.A.Ali1@leeds.ac.uk</a>; we aim to reply within five working days. You can also contact the study lead, Professor Faisal Mushtaq, at <a href="mailto:F.Mushtaq@leeds.ac.uk">F.Mushtaq@leeds.ac.uk</a>, both at the School of Psychology, University of Leeds. To opt out, please email Dr Sarmad Ali at S.A.Ali1@leeds.ac.uk, or tell your child’s school, which passes it on.</p>
       <p>Need this information in another language, in an easier-to-read version or on paper? <a href="{{ '/contact/?topic=Participant%20information' | relative_url }}">Contact us</a> and we will send you what works for you. There are also <a href="{{ '/faq/' | relative_url }}">questions and answers</a>.</p>
       <p>This study has been approved by the University of Leeds School of Psychology Research Ethics Committee, reference SoPREC - 2026 4202-7027, on 11 June 2026. The University’s data protection team signed off its data protection impact assessment in May 2026.</p>
-      <p class="info-sheet__updated">Last updated 11 November 2026.</p>
+      <p class="info-sheet__updated">Last updated 28 December 2026 (a one-minute summary added; nothing else changed).</p>
     </div>
       </div>
     </details>

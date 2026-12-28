@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { GuardianFields } from '../components/GuardianFields';
 import { StepShell } from '../components/StepShell';
 import { Button } from '../components/ui/Button';
 import { Callout } from '../components/ui/Callout';
@@ -10,12 +9,11 @@ import { childFields, yearGroups } from '../config/fields';
 import { OTHER_SCHOOL_ID, schoolFromLink, schools } from '../config/schools';
 import { decidesAlone, youngAlone } from '../model/journey';
 import { useStore } from '../state/context';
-import { limits, validateChildDetails, validateGuardian, type FieldError } from '../lib/validation';
+import { limits, validateChildDetails, type FieldError } from '../lib/validation';
 
 /**
- * Identifying details. On the parent route the parent enters the young
- * person's details and their own on this one screen; on the young person's
- * route they enter their own details and the parent's come after the handover.
+ * Identifying details. The young person's only: the parent's own come
+ * on the next screen (parent route) or after the handover (young person's).
  */
 export function ChildDetails() {
   const dobRange = dateOfBirthRange();
@@ -23,24 +21,17 @@ export function ChildDetails() {
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [attempted, setAttempted] = useState(false);
   const young = state.route === 'young';
-  const withGuardian = state.route === 'parent';
   const identity = state.identity;
-  const guardian = state.guardian;
-  const childName = identity.firstName.trim() || 'your child';
   const errs = Object.fromEntries(errors.map((e) => [e.field, e.message]));
 
   const alone = youngAlone(state);
-  const validate = (nextIdentity = identity, nextGuardian = guardian) => [...validateChildDetails(nextIdentity, young, young && decidesAlone({ identity: nextIdentity })), ...(withGuardian ? validateGuardian(nextGuardian) : [])];
+  const validate = (nextIdentity = identity) => validateChildDetails(nextIdentity, young, young && decidesAlone({ identity: nextIdentity }));
   // A parent who pressed the young person's button and gave their own (adult) date of birth.
   const adultOnYoungRoute = young && errors.some((e) => e.field === 'child-dob' && e.message.startsWith('This date of birth is for an adult'));
 
   const updateIdentity = (patch: Partial<typeof identity>) => {
     dispatch({ type: 'update-identity', patch });
-    if (attempted) setErrors((prev) => validate({ ...identity, ...patch }, guardian).filter((e) => prev.some((p) => p.field === e.field)));
-  };
-  const updateGuardian = (patch: Partial<typeof guardian>) => {
-    dispatch({ type: 'update-guardian', patch });
-    if (attempted) setErrors((prev) => validate(identity, { ...guardian, ...patch }).filter((e) => prev.some((p) => p.field === e.field)));
+    if (attempted) setErrors((prev) => validate({ ...identity, ...patch }).filter((e) => prev.some((p) => p.field === e.field)));
   };
 
   const next = () => {
@@ -66,7 +57,7 @@ export function ChildDetails() {
   return (
     <StepShell
       kicker={young ? 'About you' : 'Details'}
-      title={young ? 'A few details about you.' : 'A few details about your child, and you.'}
+      title={young ? 'A few details about you.' : 'A few details about your child.'}
       intro={
         <p>
           {young
@@ -77,11 +68,6 @@ export function ChildDetails() {
       errors={errors}
       onContinue={next}
     >
-      {withGuardian && (
-        <h2 className="mpmb-h3 mpmb-section-title">
-          <Icon name="young" size={20} /> Your child
-        </h2>
-      )}
       <div className="mpmb-fields">
         {childFields.firstName.enabled && (
           <div className="mpmb-fields__row">
@@ -122,15 +108,6 @@ export function ChildDetails() {
           <TextField id="child-school-other" label="Name of the school" required maxLength={limits.school} value={identity.schoolOther} onChange={(e) => updateIdentity({ schoolOther: e.target.value })} error={errs['child-school-other']} />
         )}
       </div>
-
-      {withGuardian && (
-        <>
-          <h2 className="mpmb-h3 mpmb-section-title mpmb-section-title--spaced">
-            <Icon name="parent" size={20} /> You
-          </h2>
-          <GuardianFields guardian={guardian} update={updateGuardian} errors={errs} childName={childName} />
-        </>
-      )}
 
       {adultOnYoungRoute && (
         <Callout tone="important" role="alert">

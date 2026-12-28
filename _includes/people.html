@@ -5,7 +5,7 @@
     {% for person in site.data.data_collection_team %}{% unless person.name contains "Research Assistant" %}{% assign named_visitors = named_visitors | plus: 1 %}{% endunless %}{% endfor %}
     {% if named_visitors > 0 %}
     <div class="team-subsection team-subsection--data reveal">
-      <h3 class="co-i-heading">Who visits your school.</h3>
+      <h2 class="co-i-heading">Who visits your school.</h2>
       <p>These are the people from our team who run MyPhone/MyBrain sessions in schools. Everyone who works in schools holds an enhanced DBS certificate, and we send each school the certificates before our first visit.</p>
     </div>
 
@@ -27,7 +27,7 @@
     {% endif %}
 
     <div class="team-subsection reveal">
-      <h3 class="co-i-heading">The MyPhone/MyBrain team.</h3>
+      <h2 class="co-i-heading">The MyPhone/MyBrain team.</h2>
     </div>
 
     <div class="people-grid">
@@ -35,10 +35,15 @@
       <article class="person-card reveal">
         <div class="person-image">
           {% if person.image %}
+            {% comment %} The small copy when there is one (consent-app/scripts/people-photos.mjs), else the photo itself. {% endcomment %}
+            {% assign small_name = person.image | split: '.' | first | prepend: 'small/' | append: '.webp' %}
+            {% assign small_path = '/assets/images/people/' | append: small_name %}
+            {% assign small_file = site.static_files | where: "path", small_path | first %}
+            {% if small_file %}{% assign small = small_name %}{% else %}{% assign small = person.image %}{% endif %}
             {% if person.image contains "://" %}
               <img src="{{ person.image }}" alt="{{ person.name }}" loading="lazy">
             {% else %}
-              <img src="{{ site.baseurl }}/assets/images/people/{{ person.image }}" alt="{{ person.name }}" loading="lazy">
+              <img src="{{ site.baseurl }}/assets/images/people/{{ small }}" width="640" height="640" alt="{{ person.name }}" loading="lazy">
             {% endif %}
           {% else %}
             <div class="person-image-placeholder">{{ person.name | slice: 0 }}</div>
@@ -55,7 +60,7 @@
     </div>
 
     <div class="co-investigators reveal">
-      <h3 class="co-i-heading">Co-Investigators and Collaborators</h3>
+      <h2 class="co-i-heading">Co-Investigators and Collaborators</h2>
       <div class="people-grid">
         {% assign sorted_co_investigators = site.data.co_investigators | sort: "name" %}
         {% for ci in sorted_co_investigators %}
@@ -65,7 +70,12 @@
             {% assign ci_path = '/assets/images/people/' | append: ci.image %}
             {% assign ci_file = site.static_files | where: "path", ci_path | first %}
             {% if ci.image and ci_file %}
-              <img src="{{ site.baseurl }}/assets/images/people/{{ ci.image }}" alt="{{ ci.name }}" loading="lazy">
+            {% comment %} The small copy when there is one (consent-app/scripts/people-photos.mjs), else the photo itself. {% endcomment %}
+            {% assign small_name = ci.image | split: '.' | first | prepend: 'small/' | append: '.webp' %}
+            {% assign small_path = '/assets/images/people/' | append: small_name %}
+            {% assign small_file = site.static_files | where: "path", small_path | first %}
+            {% if small_file %}{% assign small = small_name %}{% else %}{% assign small = ci.image %}{% endif %}
+              <img src="{{ site.baseurl }}/assets/images/people/{{ small }}" width="640" height="640" alt="{{ ci.name }}" loading="lazy">
             {% else %}
               <div class="person-image-placeholder">{{ ci.name | slice: 0 }}</div>
             {% endif %}

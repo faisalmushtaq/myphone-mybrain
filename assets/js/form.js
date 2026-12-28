@@ -66,7 +66,7 @@ if (menuToggle && mobileNav) {
     const kind = form.dataset.kind;
     const payload = { kind, name: value(form, 'name'), email: value(form, 'email'), message: value(form, 'message'), website: value(form, 'website') };
     if (kind === 'contact') payload.topic = value(form, 'topic');
-    if (kind === 'school') Object.assign(payload, { school: value(form, 'school'), role: value(form, 'role'), phone: value(form, 'phone'), area: value(form, 'area'), pupils: value(form, 'pupils'), yearGroups: checked(form, 'year_groups'), canOfferSlots: checked(form, 'slots').length > 0 });
+    if (kind === 'school') Object.assign(payload, { school: value(form, 'school'), role: value(form, 'role'), phone: value(form, 'phone'), area: value(form, 'area'), pupils: value(form, 'pupils'), yearGroups: checked(form, 'year_groups') });
     return payload;
   };
 
@@ -77,15 +77,10 @@ if (menuToggle && mobileNav) {
     const need = (ok, name, message) => { if (!ok) { list.push(message); focus.push(name); byField.push([name, message]); } };
     if (p.kind === 'school') {
       need(p.school.length >= 3, 'school', 'Give the school’s name.');
-      need(p.role, 'role', 'Give your role at the school.');
     }
     need(p.name, 'name', 'Give your name.');
     need(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(p.email), 'email', 'Give an email address we can reply to.');
     if (p.kind === 'contact') need(p.message, 'message', 'Write your question.');
-    if (p.kind === 'school') {
-      need(p.yearGroups.length >= 2, 'year_groups', 'Choose at least two year groups: the study needs two or more from each school.');
-      need(p.canOfferSlots, 'slots', 'Confirm that your school can offer two-hour session slots for groups of up to 30 pupils.');
-    }
     return { list, byField, first: focus[0] ? form.querySelector(`[name="${focus[0]}"]`) : null };
   };
 
@@ -109,7 +104,7 @@ if (menuToggle && mobileNav) {
   };
 
   const messageText = (p) => p.kind === 'school'
-    ? [`School: ${p.school}`, `Local authority: ${p.area || 'not given'}`, `Approximate pupils: ${p.pupils || 'not given'}`, `Year groups: ${p.yearGroups.join(', ')}`, `Two-hour slots for groups of up to 30: ${p.canOfferSlots ? 'yes' : 'no'}`, '', `Contact: ${p.name}, ${p.role}`, `Email: ${p.email}`, `Phone: ${p.phone || 'not given'}`, '', p.message || ''].join('\n')
+    ? [`School: ${p.school}`, `Local authority: ${p.area || 'not given'}`, `Approximate pupils: ${p.pupils || 'not given'}`, `Year groups: ${p.yearGroups.join(', ') || 'not given'}`, '', `Contact: ${p.name}${p.role ? `, ${p.role}` : ''}`, `Email: ${p.email}`, `Phone: ${p.phone || 'not given'}`, '', p.message || ''].join('\n')
     : [`From: ${p.name}`, `Email: ${p.email}`, `Topic: ${p.topic}`, '', p.message].join('\n');
 
   /* When the send fails: say so plainly, beside the button, and offer to copy the message or open an email draft. Nothing opens by itself. */
