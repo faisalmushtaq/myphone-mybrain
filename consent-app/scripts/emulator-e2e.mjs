@@ -4,7 +4,8 @@
 // they should.
 //
 //   node scripts/emulator-e2e.mjs                 both studies
-//   STAGE=family node scripts/emulator-e2e.mjs    the schools study only (runs on GitHub after every change: journey.yml)
+//   STAGE=family node scripts/emulator-e2e.mjs    the schools study only
+// GitHub runs both after every change (.github/workflows/journey.yml).
 //
 // Needs: firebase-tools on PATH, Java (Firestore emulator), the functions
 // package installed and built (npm --prefix firebase/functions install && npm
@@ -1075,7 +1076,7 @@ async function inner() {
     ok('the second visit offers only the times 30 to 35 days after the first chosen, once the break is over', (await page.locator('#lab-slot-2 .mpmb-slots__time').count()) === 2 && (await page.getByText(/It is once your 30-day break is over: 30 to 35 days after the first: between/).count()) === 1);
     await page.locator('#lab-slot-2 .mpmb-slots__time').first().click();
     await page.getByLabel('Email address').fill('jane@example.com');
-    ok('no choice about texts: the page says what messages will come, the daily ones asking nothing except on day 15', (await page.locator('#lab-sms').count()) === 0 && (await page.getByText(/We will also send you a short message every day. No action is needed for these daily messages, except on day 15/).count()) === 1);
+    ok('no choice about texts: the page says what messages will come, the weekly check-ins and the encouraging ones', (await page.locator('#lab-sms').count()) === 0 && (await page.getByText(/On days 8, 15, 22 and 29 we will send you a link to that week’s check-in/).count()) === 1);
     await snap('book');
     await page.getByRole('button', { name: 'Book both visits' }).click();
     await page.getByText(/Booked: your two lab visits/).first().waitFor({ timeout: 30000 });
@@ -1150,15 +1151,21 @@ async function inner() {
     await third.close();
 
     // During the break: the check-in page recognises the ID saved on this device; nothing to sign.
+    // The week comes from the day of the break: the first visit is moved to 15 days ago for this, and put back after.
+    const firstVisitRef = (await db.collection('labBookings').where('participantCode', '==', 'MP2670FF90A5F2').get()).docs.find((d) => d.data().visit === 1 && d.data().status === 'booked').ref;
+    const firstVisitStart = (await firstVisitRef.get()).data().start;
+    const breakDay = (n) => firstVisitRef.update({ start: new Date(Date.now() - n * DAY) });
+    await breakDay(15);
     await page.goto(`http://127.0.0.1:${PORT}/lab.html?flow=checkin`);
-    await page.getByRole('heading', { name: 'Your mid-break check-in.', level: 1 }).waitFor();
+    await page.getByRole('heading', { name: 'Your weekly check-in.', level: 1 }).waitFor();
     ok('the check-in page fills in the ID remembered on this device', (await page.locator('.mpmb-code-line').innerText()).includes('MP2670FF90A5F2'));
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('heading', { name: 'How is your break going?', level: 1 }).waitFor({ timeout: 30000 });
     await page.getByRole('button', { name: 'Send my check-in' }).click();
-    await page.getByText(/Please answer: Which week/).first().waitFor();
+    await page.getByText(/Please answer: Overall, how have you been feeling/).first().waitFor();
+    ok('day 15 is check-in 2 of 4, with the week filled in', (await page.getByText('2 of 4').count()) >= 1 && (await page.locator('#lab-q-week-2').isChecked()));
     ok('the check-in needs a screenshot', (await page.getByText(/Add a screenshot of your screen time for the past week/).count()) >= 1);
-    for (const [q, v] of [['week', '2'], ['apps-used', 'once-or-twice'], ['mood', '4'], ['difficulty', '3'], ['missed', '2']]) await page.locator(`#lab-q-${q}-${v}`).check();
+    for (const [q, v] of [['week', '2'], ['apps-used', 'once-or-twice'], ['mood', '4'], ['difficulty', '3'], ['missed', '2']]) await page.locator('label', { has: page.locator(`#lab-q-${q}-${v}`) }).click();
     await page.locator('#lab-q-notes').fill('Brick held up fine.');
     await page.locator('input[type=file]').first().setInputFiles([{ name: 'week2.png', mimeType: 'image/png', buffer: await png('This week') }]);
     await page.waitForFunction(() => document.querySelectorAll('.mpmb-shots li').length === 1);
@@ -1196,12 +1203,19 @@ async function inner() {
     ok('the story is filed under the code and phase: prompt, title, the triangle leaning to Habit, the slider moved, a "not sure", a choice', midStory?.phase === 'mid' && midStory?.structureId === 'mystory-mid' && midStory?.promptId === 'pull' && midStory?.title === 'The bus' && midStory?.source === 'checkin' && typeof midStory?.checkInId === 'string' && pull && pull.a > 0.5 && Math.abs(pull.a + pull.b + pull.c - 1) < 0.002 && midStory?.answers?.hard === 70 && midStory?.answers?.afterwards === 'na' && midStory?.answers?.where === 'travelling' && !('feeling' in (midStory?.answers ?? {})), JSON.stringify(midStory?.answers));
     const labP3 = (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data();
     const checkIn = labP3?.checkInIds?.length ? (await db.collection('labCheckIns').doc(labP3.checkInIds[0]).get()).data() : null;
-    ok('the check-in is filed under the code with its answers', checkIn?.participantCode === 'MP2670FF90A5F2' && checkIn?.number === 1 && checkIn?.answers?.week === '2' && checkIn?.answers?.['apps-used'] === 'once-or-twice' && checkIn?.answers?.notes === 'Brick held up fine.' && checkIn?.formVersion === '0.1-draft' && labP3?.checkInCount === 1, JSON.stringify(checkIn?.answers));
+    ok('the check-in is filed under the code with its answers', checkIn?.participantCode === 'MP2670FF90A5F2' && checkIn?.number === 2 && checkIn?.answers?.week === '2' && checkIn?.answers?.['apps-used'] === 'once-or-twice' && checkIn?.answers?.notes === 'Brick held up fine.' && checkIn?.formVersion === forms.labCheckInForms.break.version && labP3?.checkInCount === 1, JSON.stringify(checkIn?.answers));
     // One check-in each: answers sent again join the first one.
     const againCheckIn = await httpsCallable(fns, 'submitLabCheckIn')({ participantCode: 'MP2670FF90A5F2', formId: checkIn?.formId, formVersion: checkIn?.formVersion, answers: { ...checkIn?.answers, week: '3' }, client }).then((r) => r.data, () => null);
-    ok('a second check-in is not filed: it joins the first', againCheckIn?.checkInId === labP3?.checkInIds?.[0] && (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.checkInCount === 1, JSON.stringify(againCheckIn));
+    ok('a second check-in the same week is not filed: it joins the first', againCheckIn?.checkInId === labP3?.checkInIds?.[0] && (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.checkInCount === 1, JSON.stringify(againCheckIn));
     const midDonation = (await db.collection('labDonations').where('participantCode', '==', 'MP2670FF90A5F2').where('phase', '==', 'mid').get()).docs[0]?.data();
     ok('its screenshot goes with it, in the mid-break phase, linked to the check-in', midDonation?.checkInId === labP3?.checkInIds?.[0] && midDonation?.files?.length === 1 && midDonation?.files?.[0]?.kind === 'screenshot' && labP3?.phaseCounts?.mid?.screenshots === 1 && labP3?.phaseCounts?.pre?.screenshots === 1 && labP3?.phaseCounts?.pre?.archives === 1, JSON.stringify(labP3?.phaseCounts));
+
+    // A week later the next one opens, with no story of its own.
+    await breakDay(22);
+    const third3 = await httpsCallable(fns, 'submitLabCheckIn')({ participantCode: 'MP2670FF90A5F2', formId: checkIn?.formId, formVersion: checkIn?.formVersion, answers: { ...checkIn?.answers, week: '3' }, client }).then((r) => r.data, (e) => e.message);
+    const labP3b = (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data();
+    ok('the next week’s check-in is its own, filed as number 3 beside number 2', third3?.count === 3 && labP3b?.checkInByNumber?.[2] === labP3?.checkInIds?.[0] && labP3b?.checkInByNumber?.[3] === third3?.checkInId && labP3b?.checkInCount === 2, JSON.stringify(third3));
+    await firstVisitRef.update({ start: firstVisitStart });
 
     // After the break: the code again, a reminder instead of a new consent, then the same two donations, filed as post.
     await page.goto(`http://127.0.0.1:${PORT}/lab.html?flow=after`);
@@ -1255,7 +1269,7 @@ async function inner() {
     ok('no browser errors on the check-in and after-break pages', errors.length === 0, errors.join(' | '));
 
     const lookup = await httpsCallable(fns, 'lookupLabParticipant')({ participantCode: 'mp2670ff90a5f2' });
-    ok('another session can see that the code has consent and what was sent, phase by phase', lookup.data?.exists === true && lookup.data?.archives === 2 && lookup.data?.screenshots === 3 && typeof lookup.data?.consentedAt === 'string' && lookup.data?.phases?.pre?.archives === 1 && lookup.data?.phases?.pre?.screenshots === 1 && lookup.data?.phases?.mid?.screenshots === 1 && lookup.data?.phases?.post?.archives === 1 && lookup.data?.phases?.post?.screenshots === 1 && lookup.data?.checkIns === 1 && JSON.stringify(lookup.data?.phases?.pre?.platforms) === '["tiktok"]' && JSON.stringify(lookup.data?.phases?.post?.platforms) === '["tiktok"]' && JSON.stringify(lookup.data?.platformsNotUsed) === '["instagram","youtube"]', JSON.stringify(lookup.data));
+    ok('another session can see that the code has consent and what was sent, phase by phase', lookup.data?.exists === true && lookup.data?.archives === 2 && lookup.data?.screenshots === 3 && typeof lookup.data?.consentedAt === 'string' && lookup.data?.phases?.pre?.archives === 1 && lookup.data?.phases?.pre?.screenshots === 1 && lookup.data?.phases?.mid?.screenshots === 1 && lookup.data?.phases?.post?.archives === 1 && lookup.data?.phases?.post?.screenshots === 1 && lookup.data?.checkIns === 2 && JSON.stringify(lookup.data?.phases?.pre?.platforms) === '["tiktok"]' && JSON.stringify(lookup.data?.phases?.post?.platforms) === '["tiktok"]' && JSON.stringify(lookup.data?.platformsNotUsed) === '["instagram","youtube"]', JSON.stringify(lookup.data));
     const unknown = await httpsCallable(fns, 'lookupLabParticipant')({ participantCode: 'MP33CE17327FF2' });
     ok('an unknown code is reported as not on file', unknown.data?.exists === false);
     ok('files for a code without consent are refused', await stranger(() => httpsCallable(fns, 'submitLabDonation')({ participantCode: 'MP33CE17327FF2', uploads: [{ uploadId: '423e4567-e89b-12d3-a456-426614174000', kind: 'screenshot', name: 'x.png', contentType: 'image/png', size: 10 }], phase: 'pre', client })));
@@ -1270,7 +1284,7 @@ async function inner() {
     const labBeh = await readExport('social-media-break/donations/sub-MP2670FF90A5F2/ses-pre/beh/sub-MP2670FF90A5F2_ses-pre_task-donation_beh.tsv');
     const watchTsv = await readExport('social-media-break/donations/sub-MP2670FF90A5F2/ses-pre/beh/sub-MP2670FF90A5F2_ses-pre_task-tiktokwatch_run-02_beh.tsv');
     const checkinTsv = await readExport('social-media-break/donations/phenotype/checkin.tsv');
-    ok('the check-ins are exported, one row each, with their mid-break screenshot in ses-mid and the after-break files in ses-post', checkinTsv.startsWith('participant_id\tsession_id\tcheck_in_id\tcheck_in_n\tsubmitted_at\tform_version\tform_id\tweek\tapps_used\tmood\tdifficulty\tmissed\tnotes\tuse_change\n') && checkinTsv.includes('sub-MP2670FF90A5F2\tses-mid\t') && checkinTsv.includes('\tmpmb-lab-checkin\t2\tonce-or-twice\t4\t3\t2\tBrick held up fine.\tn/a') && labManifest.counts?.labCheckIns === 1 && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-mid/sub-MP2670FF90A5F2_ses-mid_run-01_screenshot.png') && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-post/sub-MP2670FF90A5F2_ses-post_run-01_screenshot.png') && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-post/sub-MP2670FF90A5F2_ses-post_run-02_archive.zip') && labManifest.files?.includes('social-media-break/donations/sub-MP2670FF90A5F2/ses-post/beh/sub-MP2670FF90A5F2_ses-post_task-tiktokwatch_run-02_beh.tsv'), JSON.stringify(labManifest.counts));
+    ok('the check-ins are exported, one row each, with their mid-break screenshot in ses-mid and the after-break files in ses-post', checkinTsv.startsWith('participant_id\tsession_id\tcheck_in_id\tcheck_in_n\tsubmitted_at\tform_version\tform_id\tweek\tapps_used\tmood\tdifficulty\tmissed\tnotes\tuse_change\n') && checkinTsv.includes('sub-MP2670FF90A5F2\tses-mid\t') && checkinTsv.includes('\tmpmb-lab-checkin\t2\tonce-or-twice\t4\t3\t2\tBrick held up fine.\tn/a') && labManifest.counts?.labCheckIns === 2 && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-mid/sub-MP2670FF90A5F2_ses-mid_run-01_screenshot.png') && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-post/sub-MP2670FF90A5F2_ses-post_run-01_screenshot.png') && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-post/sub-MP2670FF90A5F2_ses-post_run-02_archive.zip') && labManifest.files?.includes('social-media-break/donations/sub-MP2670FF90A5F2/ses-post/beh/sub-MP2670FF90A5F2_ses-post_task-tiktokwatch_run-02_beh.tsv'), JSON.stringify(labManifest.counts));
     ok('the lab study has its own folder: a pre session with unpacked tables under donations/, names only under identifying/', labManifest.counts?.labParticipants === 1 && labManifest.counts?.labArchives === 2 && labManifest.counts?.labScreenshots === 3 && labManifest.counts?.labSignatures === 1 && labParticipantsTsv.includes('sub-MP2670FF90A5F2\t') && labParticipantsTsv.includes('\ttiktok\tinstagram; youtube\tandroid\t') && labParticipantsTsv.includes('pre; mid; post') && !labParticipantsTsv.includes('Jane') && !labParticipantsTsv.includes('LS2 9JT') && !labParticipantsTsv.includes('2005-03-14') && labParticipantsTsv.includes('\t21\t') && labConsentsTsv.includes('Jane Smith') && labConsentsTsv.includes('LS2 9JT') && labConsentsTsv.includes('2005-03-14') && remindersTsv.includes('MP2670FF90A5F2\tsub-MP2670FF90A5F2\tjane@example.com') && !labParticipantsTsv.includes('jane@') && labBeh.includes('archive\tsourcedata/sub-MP2670FF90A5F2/ses-pre/sub-MP2670FF90A5F2_ses-pre_run-02_archive.zip') && watchTsv === 'time\tlink\n2026-09-01 20:11:03\thttps://www.tiktokv.com/share/video/1/\n2026-09-01 20:12:40\thttps://www.tiktokv.com/share/video/2/\n' && !labManifest.files?.some((n) => n.includes('tiktoksearch')) && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-pre/sub-MP2670FF90A5F2_ses-pre_run-02_archive.zip') && labManifest.files?.includes('social-media-break/donations/sourcedata/sub-MP2670FF90A5F2/ses-pre/sub-MP2670FF90A5F2_ses-pre_run-01_screenshot.png') && labManifest.files?.some((n) => n.startsWith('social-media-break/identifying/signatures/sub-MP2670FF90A5F2/')) && !labManifest.files?.some((n) => n.startsWith('schools/') && n.includes('MP2670FF90A5F2')), JSON.stringify(labManifest.counts));
 
     // The booking page on its own, later, on a device that knows nothing: signing in with the participant ID typed from an email;
@@ -1333,9 +1347,15 @@ async function inner() {
     ok('the day before the visit, the email and text reminders go (recorded as not-configured here), and the same-day text waits', reminded['day-before-email']?.outcome === 'not-configured' && reminded['day-before-sms']?.outcome === 'not-configured' && !reminded['same-day-sms'], JSON.stringify(reminded));
     await runMessages(new Date(v1a.getTime() - 23 * 3600000 + 60000));
     ok('a second run sends nothing twice', Object.keys((await db.collection('labBookings').doc(v1.id).get()).data()?.reminders ?? {}).length === 2);
+    // The encouraging ones are off unless turned on (16 November 2026).
+    await runMessages(new Date(v1a.getTime() + 6 * DAY + 30 * 60000));
+    const beforeOn = (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.messages ?? {};
+    ok('the encouraging daily messages are off unless turned on', beforeOn['day-6']?.skipped === 'turned-off', JSON.stringify(beforeOn['day-6']));
+    const turnedOn = await fetch(`http://127.0.0.1:5001/${PROJECT}/europe-west2/labDailyMessages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'MP2670FF90A5F2', off: false }) });
+    ok('…and can be turned on', turnedOn.status === 200 && (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.dailyMessagesOff === false);
     await runMessages(new Date(v1a.getTime() + 7 * DAY + 30 * 60000));
     const sentMessages = (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.messages ?? {};
-    ok('a week into the break the day-7 message goes: a text first, and as the text could not go (the emulator sends none), an email instead; the days missed before are skipped, never sent late', sentMessages['day-7']?.sms === 'not-configured' && sentMessages['day-7']?.email === 'not-configured' && sentMessages['day-6']?.skipped === 'skip-stale' && !sentMessages['check-in'] && Object.keys(sentMessages).length === 7, JSON.stringify(sentMessages));
+    ok('a week into the break the day-7 message goes: a text first, and as the text could not go (the emulator sends none), an email instead; the days missed before are skipped, never sent late', sentMessages['day-7']?.sms === 'not-configured' && sentMessages['day-7']?.email === 'not-configured' && sentMessages['day-5']?.skipped === 'skip-stale' && !sentMessages['check-in'] && Object.keys(sentMessages).length === 7, JSON.stringify(sentMessages));
     await runMessages(new Date(v1a.getTime() + 15 * DAY + 30 * 60000));
     const day15 = (await db.collection('labParticipants').doc('MP2670FF90A5F2').get()).data()?.messages ?? {};
     ok('on day 15, with the check-in already complete (answers, screenshot, MyStory), the day’s ordinary message goes, not the check-in link', day15['day-15']?.kind === 'daily' && day15['day-15']?.email === 'not-configured' && Boolean(day15['day-15']?.dueAt), JSON.stringify(day15['day-15']));
@@ -1366,6 +1386,11 @@ async function inner() {
     await snap('mystory-chat-interview');
     await page.locator('#chat-input').fill('');
     const chatAnswers = ['The quiet evenings stood out the most.', 'I slept better and talked to my flatmates more.', 'Going back on felt strange and a bit boring.', 'Easier than I expected, honestly.', 'I will keep my phone out of the bedroom.'];
+    // As many answers as the protocol file has questions, however many that is by now.
+    const { parse } = createRequire(import.meta.url)('smol-toml');
+    const postQuestions = (JSON.stringify(parse(fs.readFileSync(path.join(root, 'src/lab/mystory/post.toml'), 'utf8'))).match(/Question \d+: /g) ?? []).map((q) => Number(q.match(/\d+/)[0]));
+    const questionCount = Math.max(...postQuestions);
+    for (let n = chatAnswers.length + 1; n <= questionCount; n += 1) chatAnswers.push(`That is my answer to question number ${n}.`);
     for (const [i, answer] of chatAnswers.entries()) {
       if (i === 2) {
         // The third answer spoken, as in MySelf: tap the microphone, talk, tap again; the words land in the box to check, then send.
@@ -1415,8 +1440,8 @@ async function inner() {
     const clip = postChat?.voiceClips?.[0];
     const [clipStored] = clip?.path ? await bucket.file(clip.path).exists() : [false];
     ok('the spoken answer is kept: the recording in storage under the conversation, with what it was written down as', postChat?.voiceClips?.length === 1 && clip?.ok === true && clip?.transcript === chatAnswers[2] && clip?.stage === 'interview' && clipStored === true, JSON.stringify(clip ?? null));
-    ok('the whole conversation is kept: every turn, the answers in their own words, each model call, the change asked for and the edit', postChat?.status === 'done' && postChat?.transcript?.filter((m) => m.role === 'user').length === 5 && postChat?.extraction?.expectations_vs_experience === 'I slept better and talked to my flatmates more.' && postChat?.extraction?.taking_forward === null && postChat?.candidates?.length === 3 && postChat?.requests?.length === 1 && postChat?.edits?.length === 1 && postChat?.calls?.every((c) => c.ok && c.model === 'mock') && postChat?.calls?.length === 5 + 1 + 3 + 3 + 1 + 1 + 1 + 1, JSON.stringify({ status: postChat?.status, calls: postChat?.calls?.length }));
-    ok('each retelling is checked against what was said before it is shown, and how close it is to their words is measured', postChat?.calls?.filter((c) => c.stage === 'check').length === 4 && Array.isArray(postChat?.requests?.[0]?.added) && postChat?.candidates?.every((c) => Array.isArray(c.added) && c.added.length === 0 && typeof c.similarity === 'number' && c.similarity > 0) && typeof postChat?.finalSimilarity === 'number', JSON.stringify(postChat?.candidates?.map((c) => [c.added, c.similarity])));
+    ok('the whole conversation is kept: every turn, the answers in their own words, each model call, the change asked for and the edit', postChat?.status === 'done' && postChat?.transcript?.filter((m) => m.role === 'user').length === questionCount && postChat?.extraction?.expectations_vs_experience === 'I slept better and talked to my flatmates more.' && postChat?.extraction?.taking_forward === null && postChat?.candidates?.length === 3 && postChat?.requests?.length === 1 && postChat?.edits?.length === 1 && postChat?.calls?.every((c) => c.ok && c.model === 'mock') && postChat?.calls?.length === questionCount + 1 + 3 + 1 + 1 + 1, JSON.stringify({ status: postChat?.status, calls: postChat?.calls?.length }));
+    ok('nothing of ours checks or changes the retellings (the protocol files decide, 17 November 2026); how close each is to their words is measured', !postChat?.calls?.some((c) => c.stage === 'check' || c.stage === 'revise') && postChat?.candidates?.every((c) => c.added === undefined && typeof c.similarity === 'number' && c.similarity > 0) && typeof postChat?.finalSimilarity === 'number', JSON.stringify(postChat?.candidates?.map((c) => [c.added, c.similarity])));
     // Keeping a copy (19 October 2026, from the team's testing): download, print or email; and one story for each phase.
     ok('the thank-you offers a copy of the story: download as PDF, print, email', (await page.getByRole('button', { name: 'Download as PDF' }).count()) === 1 && (await page.getByRole('button', { name: 'Print' }).count()) === 1 && (await page.getByRole('button', { name: 'Email it to me' }).count()) === 1);
     const [storyPdf] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: 'Download as PDF' }).click()]);
@@ -1543,9 +1568,13 @@ async function inner() {
     await page.getByRole('heading', { name: 'Social media break study' }).waitFor({ timeout: 30000 });
     ok('the break study has its own dashboard and tabs, with none of the families’', (await page.getByRole('heading', { name: 'Schools study: families' }).count()) === 0 && (await page.getByRole('button', { name: 'Families not finished', exact: true }).count()) === 0 && (await page.getByRole('button', { name: 'Lab times', exact: true }).count()) === 1);
     await page.getByRole('button', { name: 'Lab times', exact: true }).click();
-    await page.getByRole('heading', { name: 'Add lab times' }).waitFor({ timeout: 30000 });
+    await page.getByRole('heading', { name: 'Add session 1 times' }).waitFor({ timeout: 30000 });
     ok('the staff page says when the data export last ran, not as a warning while it is recent', (await page.locator('.mpmb-tools__export').innerText()).startsWith('Data export last ran: ') && (await page.locator('.mpmb-tools__export.is-stale').count()) === 0, await page.locator('.mpmb-tools__export').innerText().catch(() => 'missing'));
-    ok('the staff page lists the times with their bookings', (await page.locator('.mpmb-tools__row').count()) === 5 && (await page.getByText(/1 of 1 booked/).count()) === 2);
+    ok('the staff page lists the first visits’ times with their bookings', (await page.locator('.mpmb-tools__row').count()) === 2 && (await page.getByText(/1 of 1 booked/).count()) === 1);
+    await page.getByRole('button', { name: /^Session 2 times/ }).click();
+    await page.getByRole('heading', { name: 'Session 2 times from today' }).waitFor();
+    ok('…with the second visits’ times on their own list', (await page.locator('.mpmb-tools__row').count()) >= 3 && (await page.locator('.mpmb-tools__row', { hasText: 'session 2' }).filter({ hasText: '1 of 1 booked' }).count()) === 1, (await page.locator('.mpmb-tools__row').allInnerTexts()).join(' | '));
+    await page.getByRole('button', { name: /^Session 1 times/ }).click();
     await toolsSnap('times');
     // As the team did (feedback, 14 October 2026): three start times over a week, then read the list back.
     const addFrom = new Date(Date.now() + 50 * 86400000).toISOString().slice(0, 10);
@@ -1553,15 +1582,15 @@ async function inner() {
     await page.getByLabel('First date').fill(addFrom);
     await page.getByLabel(/Last date/).fill(addTo);
     await page.getByLabel('Start times').fill('10:00, 13:00, 15:00');
-    const addLabel = await page.getByRole('button', { name: /^Add \d+ times?$/ }).innerText();
-    await page.getByRole('button', { name: /^Add \d+ times?$/ }).click();
-    await page.getByText(/^Added \d+ times?/).waitFor({ timeout: 30000 });
+    const addLabel = await page.getByRole('button', { name: /^Add \d+ session 1 times?$/ }).innerText();
+    await page.getByRole('button', { name: /^Add \d+ session 1 times?$/ }).click();
+    await page.getByText(/^Added \d+ .*times?/).waitFor({ timeout: 30000 });
     const addedRows = await page.locator('.mpmb-tools__row strong').allInnerTexts();
     // The slots made through the page in that week (December: UK time is UTC), leaving out the 09:00 one added earlier through the service.
     const addedHours = (await db.collection('labSlots').where('start', '>=', new Date(`${addFrom}T00:00:00Z`)).get()).docs.map((d) => d.data().start.toDate().getUTCHours()).filter((h) => h !== 9);
-    ok('times added on the staff page are the times typed: 10:00, 13:00 and 15:00 on weekdays, nothing at midnight', addLabel === 'Add 15 times' && addedHours.length === 15 && addedHours.every((h) => [10, 13, 15].includes(h)) && !addedRows.some((r) => r.startsWith('00:')), `${addLabel} ${JSON.stringify(addedHours)}`);
+    ok('times added on the staff page are the times typed: 10:00, 13:00 and 15:00 on weekdays, nothing at midnight', addLabel === 'Add 15 session 1 times' && addedHours.length === 15 && addedHours.every((h) => [10, 13, 15].includes(h)) && !addedRows.some((r) => r.startsWith('00:')), `${addLabel} ${JSON.stringify(addedHours)}`);
     await page.getByLabel('Start times').fill('10:00, 00:00');
-    ok('a start time outside lab hours, such as 00:00, is refused before anything is added', (await page.getByText(/00:00 is outside lab hours/).count()) === 1 && (await page.getByRole('button', { name: /^Add \d+ times?$/ }).count()) === 0);
+    ok('a start time outside lab hours, such as 00:00, is refused before anything is added', (await page.getByText(/00:00 is outside lab hours/).count()) === 1 && (await page.getByRole('button', { name: /^Add \d+ session 1 times?$/ }).count()) === 0);
     await page.getByLabel('Start times').fill('10:00, 14:00');
     await page.getByRole('button', { name: 'Bookings', exact: true }).click();
     await page.getByRole('heading', { name: 'Bookings from a fortnight ago' }).waitFor();
@@ -1595,7 +1624,7 @@ async function inner() {
     await page.locator('#school-file').setInputFiles({ name: 'Year 8.csv', mimeType: 'text/csv', buffer: Buffer.from(classCsv) });
     await page.getByRole('heading', { name: 'Check what we read' }).waitFor({ timeout: 30000 });
     const checkText = await page.locator('.mpmb-card').innerText();
-    ok('the school sees what was read before sending: pupils, usable UPNs, the template’s columns found, a row to check', checkText.includes('3 pupils') && checkText.includes('2 with a UPN we can use') && checkText.includes('SEN (“SEN”)') && !checkText.includes('Not read') && checkText.includes('1 row to check'), checkText.slice(0, 300));
+    ok('the school sees what was read before sending: pupils, usable UPNs, the template’s columns found, a row to check, and SEN not read', checkText.includes('3 pupils') && checkText.includes('2 with a UPN we can use') && !checkText.includes('SEN (“SEN”)') && /Not read[^\n]*SEN/i.test(checkText) && checkText.includes('1 row to check'), checkText.slice(0, 300));
     await toolsSnap('school-check');
     await page.getByLabel('Your name').fill('Ms Teacher');
     await page.getByLabel(/Your role/).fill('Head of Year 8');
@@ -1621,7 +1650,7 @@ async function inner() {
     await page.getByRole('button', { name: 'Send to the research team' }).click();
     await page.getByText(/2 pupils received/).waitFor({ timeout: 30000 });
     const wordUpload = (await db.collection('schoolUploads').where('fileKind', '==', 'docx').get()).docs[0]?.data();
-    ok('the Word upload keeps every template column read, FSM and SEN as coded', wordUpload?.pupils?.[1]?.fsm === 'Y' && wordUpload?.pupils?.[1]?.sen === 'K' && wordUpload?.pupils?.[0]?.ethnicity === 'AIND' && wordUpload?.pupils?.[0]?.postcode === 'LS6 1AB' && wordUpload?.needsManualReading === false, JSON.stringify(wordUpload?.pupils?.[1] ?? null));
+    ok('the Word upload keeps UPN, names and date of birth only: no FSM, SEN, ethnicity or address, though the file had them (27 October 2026)', wordUpload?.pupils?.[1]?.upn === 'A123456789013' && wordUpload?.pupils?.every((p) => !['fsm', 'sen', 'ethnicity', 'postcode', 'address'].some((k) => k in p)) && wordUpload?.needsManualReading === false, JSON.stringify(wordUpload?.pupils?.[1] ?? null));
     await page.locator('#school-file').setInputFiles({ name: 'class list.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]) });
     await page.getByRole('heading', { name: /couldn’t read the pupils from this file automatically/ }).waitFor({ timeout: 30000 });
     ok('a file the page cannot read is not turned away: it says why, and offers to send it for the team to read', (await page.getByText(/older Excel file/).count()) >= 1 && (await page.getByRole('button', { name: 'Send it anyway' }).count()) === 1);
@@ -1790,12 +1819,12 @@ async function inner() {
     const voiceTsv = await readExport('social-media-break/identifying/mystory_voice/clips.tsv');
     const voiceFile = `social-media-break/identifying/mystory_voice/sub-MP2670FF90A5F2/ses-post/sub-MP2670FF90A5F2_ses-post_chat-${postStory?.chatId}_clip-01.`;
     const [voiceCopied] = await exportsBucket.file(finalManifest.files?.find((n) => n.startsWith(voiceFile)) ?? 'none').exists();
-    ok('the chat table has every conversation’s own words, its number in the phase, the model and the questions covered', ['chat_n', 'model', 'questions_covered', 'own_words'].every((c) => postChatTsv.split('\n')[0].split('\t').includes(c)) && postChatTsv.includes(`\t${chatAnswers.join(' / ')}\t`) && postChatTsv.split('\n')[1].split('\t')[3] === '1' && postChatTsv.includes('\t1; 2; 3; 4; 5\t'), postChatTsv.split('\n').slice(0, 2).join(' || ').slice(0, 1500));
+    ok('the chat table has every conversation’s own words, its number in the phase, the model and the questions covered', ['chat_n', 'model', 'questions_covered', 'own_words'].every((c) => postChatTsv.split('\n')[0].split('\t').includes(c)) && postChatTsv.includes(`\t${chatAnswers.join(' / ')}\t`) && postChatTsv.split('\n')[1].split('\t')[3] === '1' && postChatTsv.includes(`\t${Array.from({ length: questionCount }, (_, i) => i + 1).join('; ')}\t`), postChatTsv.split('\n').slice(0, 2).join(' || ').slice(0, 1500));
     ok('the spoken answer is exported to identifying/mystory_voice/, named by participant, session, chat and clip, and listed in clips.tsv; nothing of it in donations/', voiceCopied === true && voiceTsv.includes(`sub-MP2670FF90A5F2\tses-post\t${postStory?.chatId}\t`) && voiceTsv.includes('\tinterview\ttrue\t') && !finalManifest.files?.some((n) => n.startsWith('social-media-break/donations/') && /voice|\.(webm|m4a|mp4|ogg|wav|mp3|flac)$/.test(n)), JSON.stringify(finalManifest.files?.filter((n) => n.includes('voice'))));
     ok('the visits and contact details are exported to identifying/, the visit date to the research table', visitsTsv.includes('MP2670FF90A5F2\tsub-MP2670FF90A5F2\t1\t') && visitsTsv.includes('\tmoved\t') && visitsTsv.includes('day-before-email:not-configured') && contactsTsv.includes('jane.smith@example.org\t+447700900123\ttrue') && labPeople.includes(`\t${v1a.toISOString().slice(0, 10)}\tbooked\t`) && !labPeople.includes('jane@'));
     ok('the opt-out is flagged on the school’s list and listed in identifying/ with the UPN it names', unmatchedTsv.split('\n').some((l) => l.startsWith('DUA\tA123456789013\tOla\tNowak') && l.includes('\ttrue\tdata-only\t')) && optOutsTsv.includes('\tactive\tdata-only\t') && optOutsTsv.includes('\tOla\tNowak\t') && optOutsTsv.includes('\tEwa Nowak\t') && optOutsTsv.includes('\tA123456789013\tname-only'), optOutsTsv.split('\n')[1]);
     ok('the research table says who decided, where the screen time came from, and the longer answers have their own table', familiesTsv.split('\n')[0].includes('\tself_consent\tphone_source\t') && familiesTsv.split('\n')[0].endsWith('\tadded_later_on\tyoung_link_opened_on\tscreen_time_off_on\treminders_sent\topted_out\topt_out_kind') && new RegExp(`\t${new Date().toISOString().slice(0, 10)}\t${new Date().toISOString().slice(0, 10)}\t[^\t]*\t0\tfalse\t`).test(familiesTsv) && familiesTsv.includes('\ttrue\tchild\tcompleted\t') && familiesTsv.includes('\tfalse\tnone\tnot-started\t') && phoneUseTsv.split('\n')[0].startsWith('participant_id\town_phone_age\tsocial_media_age\tschool_day_time') && phoneUseTsv.includes('\t12\t11\t3-4\t'), familiesTsv);
-    ok('the school’s file and what was read sit in schools/upn-uploads/, and the UPN is matched to the family’s record', finalManifest.files?.some((n) => /^schools\/upn-uploads\/dua\/\d{4}-\d{2}-\d{2}_[0-9a-f]{8}_Year 8\.csv$/.test(n)) && finalManifest.files?.some((n) => /^schools\/upn-uploads\/dua\/.*_pupils\.tsv$/.test(n)) && matchesTsv.includes('\tKai\tPatel\t2013-03-14\t') && matchesTsv.includes('\tA123456789012\tname-and-dob\t') && unmatchedTsv.includes('DUA\tA123456789013\tOla\tNowak') && finalManifest.counts?.upnUploads === 4 && finalManifest.counts?.upnMatched === 1, JSON.stringify(finalManifest.counts));
+    ok('the school’s files and what was read sit in schools/upn-uploads/, except a file naming an opted-out pupil, which goes once read; and the UPN is matched to the family’s record', finalManifest.files?.some((n) => /^schools\/upn-uploads\/dua\/\d{4}-\d{2}-\d{2}_[0-9a-f]{8}_big list\.csv$/.test(n)) && !finalManifest.files?.some((n) => n.startsWith('schools/upn-uploads/dua/') && n.includes('Year 8')) && finalManifest.files?.some((n) => /^schools\/upn-uploads\/dua\/.*_pupils\.tsv$/.test(n)) && matchesTsv.includes('\tKai\tPatel\t2013-03-14\t') && matchesTsv.includes('\tA123456789012\tname-and-dob\t') && unmatchedTsv.includes('DUA\tA123456789013\tOla\tNowak') && finalManifest.counts?.upnUploads === 4 && finalManifest.counts?.upnMatched === 1, JSON.stringify({ files: finalManifest.files?.filter((n) => n.includes('upn-uploads')), uploads: finalManifest.counts?.upnUploads, matched: finalManifest.counts?.upnMatched, matchesTsv, unmatchedTsv }));
 
     ok('client cannot read its own quarantine upload', await denied(async () => {
       await uploadBytes(ref(webStorage, `quarantine/${user.uid}/223e4567-e89b-12d3-a456-426614174000`), buffer, { contentType: 'image/png' });

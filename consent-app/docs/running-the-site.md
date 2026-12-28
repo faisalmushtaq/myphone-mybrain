@@ -63,7 +63,7 @@ chased for a form they could not fill in.
 
 - Update the packages: `npm outdated` and `npm audit --omit=dev` in
   `consent-app` and `consent-app/firebase/functions`. Then run every test,
-  the full family journey included: `node consent-app/scripts/emulator-e2e.mjs`.
+  both studies from start to finish included: `node consent-app/scripts/emulator-e2e.mjs`.
 - Look at who has access: the portal's People page, Google Cloud, GitHub.
 - Push something, however small, at least every 60 days, or GitHub stops the
   scheduled checks (it emails first).

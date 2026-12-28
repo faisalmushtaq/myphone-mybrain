@@ -1,7 +1,8 @@
-name: The whole family journey
+name: Both studies, start to finish
 
 # A family's form from the first page to the exported data, against an emulated copy of the server: signing, the
-# questions, screenshots, coming back later, and what is stored. After every change to the app or the server, and weekly.
+# questions, screenshots, coming back later, and what is stored; then the lab study: consent, the data download, booking,
+# the weekly check-ins, MyStory, the messages, the team's dashboard and the schools' class lists. After every change to the app or the server, and weekly.
 # It takes several minutes, so it does not hold up publishing (tests.yml does that): if it fails, GitHub emails.
 on:
   push:
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  family:
+  journey:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -40,6 +41,5 @@ jobs:
       - run: node scripts/emulator-e2e.mjs
         working-directory: consent-app
         env:
-          STAGE: family
           PLAYWRIGHT_MODULE: playwright-core
           CHROMIUM_PATH: /usr/bin/google-chrome

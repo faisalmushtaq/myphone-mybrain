@@ -198,6 +198,8 @@ code, `llm_config.py` and `scenario.py`; and the social media harms preprint,
   did not say)". With 18 things to extract from 5 questions, most of that list
   was gaps, which the model either filled or recited ("I haven't mentioned..."),
   so the gaps are no longer sent.
+- *(Not since 17 November 2026: the protocol files alone decide what Remi writes, so this check and its
+  rewrite are gone. Kept here as what was done before.)*
 - *Each retelling, and each rewrite asked for, is checked before it is shown.* A second call (`pt.check`,
   temperature 0) goes through it sentence by sentence, quoting the participant's
   words for each, and marks any sentence that adds something, ties it to the
