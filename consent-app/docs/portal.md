@@ -640,6 +640,28 @@ Code: `firebase/functions/src/issues.ts` (rules, export rows, the email; tested 
 `src/portal/issueQueue.ts` (tested in `issueQueue.test.ts`); end to end:
 `node scripts/issues-e2e.mjs`.
 
+## The Research data tool (28 December 2026)
+
+Participants' screenshots, what is read from them, the team's corrections and
+downloads, for the schools study and the social media break study. It was on
+the dashboard, behind the shared staff key, so there was no telling who had
+opened a young person's screenshot. It is now here, under **Research data**.
+
+- **Only people the project manager names**, one by one: People, the person's
+  page, Account, "Give access to research data". No role has it
+  automatically, the project manager's included. The account must be active.
+- **Taking it away works at once.** Archiving or rejecting someone takes it
+  away too, and restoring them does not give it back.
+- **Every list and screenshot opened, change saved and download made is in the
+  audit log**, with the person's name and which record. What was in it is
+  never logged. If it cannot be logged, it is not shown.
+- A screenshot's link works for five minutes. The file itself stays where it is.
+- The dashboard's staff key no longer opens any of it (`staff.ts` refuses).
+
+In code: `portalUsers/{uid}.researchData`, `researchAccess.ts` (who, and the
+log), `researchData.ts` (the tool). Tested by `researchAccess.test.ts` and
+`scripts/research-e2e.mjs`.
+
 ## Data kept, and for how long
 
 | Collection | What |

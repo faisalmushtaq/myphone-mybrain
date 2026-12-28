@@ -486,6 +486,15 @@ export function Person({ uid, role, go }: { uid: string; role: Role; go: (hash: 
               </Button>
             )}
           </div>
+          <h3 className="mpmb-h3">Research data</h3>
+          <p className="mpmb-hint">
+            {u.researchData ? `${u.name} can open participants’ screenshots and the data read from them, in both studies.` : `${u.name} cannot open participants’ screenshots or the data read from them.`} Everything opened, changed or downloaded there is in the audit log.
+          </p>
+          {(u.researchData || u.status === 'active') && (
+            <Button variant="secondary" onClick={() => (u.researchData || window.confirm(`Give ${u.name} access to participants’ screenshots, children’s included?`)) && void act('set-research-access', { on: !u.researchData })}>
+              {u.researchData ? 'Remove access to research data' : 'Give access to research data'}
+            </Button>
+          )}
           {value.history.length > 0 && (
             <>
               <h3 className="mpmb-h3">Every upload</h3>

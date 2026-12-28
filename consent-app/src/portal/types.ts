@@ -22,6 +22,8 @@ export interface PortalUser {
   archivedAt: string | null;
   /** The safeguarding procedure they confirmed reading (its version), and when; null if never. */
   safeguarding?: { version: string; at: string | null } | null;
+  /** Named by the project manager for the research data tool (screenshots and what is read from them). */
+  researchData?: boolean;
 }
 
 export interface Me {

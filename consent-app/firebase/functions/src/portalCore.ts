@@ -16,6 +16,7 @@
 
 import { ISSUE_PM_ACTIONS, ISSUE_SELF_ACTIONS, ISSUE_TEAM_ACTIONS } from './issues.js';
 import { SG_PM_ACTIONS, SG_SELF_ACTIONS } from './sgLog.js';
+import { RESEARCH_ACTIONS, RESEARCH_PM_ACTIONS } from './researchAccess.js';
 import { LINK_PM_ACTIONS, LINK_TEAM_ACTIONS } from './linkage.js';
 
 export type Role = 'pm' | 'researcher' | 'ra';
@@ -62,7 +63,7 @@ const TEAM_ACTIONS = new Set([
   // The issue log (issues.ts): changing an entry's status and naming a typed pupil.
   ...ISSUE_TEAM_ACTIONS,
 ]);
-const PM_ACTIONS = new Set(['requests', 'approve', 'reject', 'set-role', 'archive', 'restore', 'verify-document', 'settings', 'save-settings', 'audit', 'override', 'remove-confirmed', 'save-doc-details', 'make-dbs-password', 'close-dbs-access', 'approve-for-school', 'save-sheet', 'sync-sheet', ...LINK_PM_ACTIONS, ...ISSUE_PM_ACTIONS, ...SG_PM_ACTIONS]);
+const PM_ACTIONS = new Set(['requests', 'approve', 'reject', 'set-role', 'archive', 'restore', 'verify-document', 'settings', 'save-settings', 'audit', 'override', 'remove-confirmed', 'save-doc-details', 'make-dbs-password', 'close-dbs-access', 'approve-for-school', 'save-sheet', 'sync-sheet', ...LINK_PM_ACTIONS, ...ISSUE_PM_ACTIONS, ...SG_PM_ACTIONS, ...RESEARCH_PM_ACTIONS]);
 /** Every active user, for themselves. */
 const SELF_ACTIONS = new Set(['me', 'my-summary', 'my-training', 'claim-session', 'delete-claim', 'update-profile', 'notifications', 'mark-read', 'register-document', 'document-url', 'set-availability', 'open-visits', 'set-interest', 'respond-offer', 'canvass-answer', 'push-key', 'push-subscribe', 'push-unsubscribe', 'push-test', 'set-dbs-applied', 'safeguarding-ack', ...ISSUE_SELF_ACTIONS, ...SG_SELF_ACTIONS]);
 /** Anyone signed in with a checked email, active or not: asking for an account, and seeing where the request stands. */
@@ -72,6 +73,8 @@ export function mayDo(action: string, role: Role | null, status: UserStatus | nu
   if (OPEN_ACTIONS.has(action)) return true;
   if (status !== 'active' || !role) return false;
   if (SELF_ACTIONS.has(action)) return true;
+  // Any role, but only the people the project manager has named: researchAccess.ts checks that.
+  if (RESEARCH_ACTIONS.includes(action)) return true;
   if (TEAM_ACTIONS.has(action)) return isTeam(role);
   if (PM_ACTIONS.has(action)) return role === 'pm';
   return false;

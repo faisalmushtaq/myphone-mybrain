@@ -15,6 +15,7 @@ import { AvailabilityGrid } from './AvailabilityGrid';
 import { Linkage } from './LinkageViews';
 import { Equipment } from './EquipmentViews';
 import { SafeguardingLog } from './SgViews';
+import { ResearchDataView } from './ResearchDataView';
 import { LogProblem, LogProblemButton, Notebook, useIssueQueue } from './IssueViews';
 
 /**
@@ -550,7 +551,7 @@ function Portal({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
     await Promise.all([loadSummary(), reloadMe()]);
   };
 
-  const nav = navFor(role);
+  const nav = [...navFor(role), ...(user.researchData ? [{ hash: '#research-data', label: 'Research data' }] : [])];
   const [route, arg] = hash.slice(1).split('/');
   // The issue log: "Log a problem" on every screen, and its offline queue sent when it can be.
   const issues = useIssueQueue();
@@ -563,6 +564,7 @@ function Portal({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
     if (route === 'notebook') return <Notebook role={role} entryId={arg} go={go} />;
     if (route === 'equipment') return <Equipment role={role} code={arg} go={go} />;
     if (route === 'safeguarding-log') return <SafeguardingLog role={role} arg={arg} go={go} />;
+    if (route === 'research-data' && user.researchData) return <ResearchDataView />;
     if (route === 'safeguarding') return <Safeguarding me={me} reload={reload} />;
     if (role === 'ra') {
       if (!summary) return summaryError ? <Callout tone="warning">{summaryError}</Callout> : <p>Loading…</p>;

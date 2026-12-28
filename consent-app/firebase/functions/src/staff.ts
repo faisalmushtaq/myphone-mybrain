@@ -20,7 +20,6 @@ import { sendSms, smsReady, ukMobile } from './sms.js';
 import { isObj } from './validate.js';
 import { notifyWaitlist, readRecruitment, setRecruitment, waitingList } from './recruitment.js';
 import { usageSummary } from './usage.js';
-import { exportResearchDataset, getScreenshotDetail, listResearchCatalog, saveResearchEdits } from './researchData.js';
 
 /**
  * The research team's page (myphonemybrain.com/dashboard/; /staff/ until 20 November 2026), behind the
@@ -616,34 +615,12 @@ export const staffApi = onCall(callOptions, async (request) => {
         sms: mobile ? await sendSms(mobile, 'MyPhone/MyBrain: this is a test text from the dashboard. Reminders will arrive like this.') : null,
       };
     }
+    // The research data is in the staff portal, for named people only (28 December 2026; researchAccess.ts): never behind the shared key.
     case 'research-catalog':
-      return listResearchCatalog(db, data.study);
-
     case 'research-screenshot':
-      return getScreenshotDetail(db, {
-        study: data.study,
-        participantId: data.participantId,
-        sessionId: data.sessionId,
-        filename: data.filename,
-        reextract: data.reextract,
-      });
-
     case 'research-save':
-      return saveResearchEdits(db, uid, {
-        study: data.study,
-        participantId: data.participantId,
-        sessionId: data.sessionId,
-        filename: data.filename,
-        fields: data.fields,
-        notes: data.notes,
-      });
-
     case 'research-export':
-      return exportResearchDataset(db, {
-        study: data.study,
-        participantId: data.participantId,
-        participantIds: data.participantIds,
-      });
+      throw new HttpsError('permission-denied', 'The research data has moved to the staff portal: sign in there with your own account.');
 
     default:
       throw bad('Unknown action.');

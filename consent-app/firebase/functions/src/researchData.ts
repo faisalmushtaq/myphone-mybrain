@@ -500,14 +500,14 @@ export async function getScreenshotDetail(
     hasEdits: Boolean(saved),
     editedCount,
     lastEditedAt: typeof saved?.updatedAtIso === 'string' ? saved.updatedAtIso : null,
-    lastEditedBy: typeof saved?.updatedByUid === 'string' ? saved.updatedByUid : null,
+    lastEditedBy: typeof saved?.updatedByName === 'string' ? saved.updatedByName : null,
   };
 }
 
 /** Saves researcher-edited fields and notes separately from original OCR records. */
 export async function saveResearchEdits(
   db: Firestore,
-  uid: string,
+  who: { uid: string; name: string; email: string },
   params: {
     study: unknown;
     participantId: unknown;
@@ -573,7 +573,8 @@ export async function saveResearchEdits(
       notes,
       updatedAt: FieldValue.serverTimestamp(),
       updatedAtIso: nowIso,
-      updatedByUid: uid,
+      updatedByUid: who.uid,
+      updatedByName: who.name || who.email,
     },
     { merge: true },
   );

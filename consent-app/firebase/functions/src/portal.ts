@@ -120,6 +120,7 @@ import { PROJECT, serviceAccountEmail, syncErrorText, writeWorkbook } from './po
 import { linkageAction, summaryOf } from './linkageStore.js';
 import { issueAction, issueTables } from './issuesStore.js';
 import { sgAction } from './sgLogStore.js';
+import { hasResearchAccess, researchAction } from './researchAccess.js';
 
 /**
  * The staff portal (myphonemybrain.com/portal/, 1 November 2026): one
@@ -570,7 +571,7 @@ function safeguardingOf(x: DocumentData): { version: string; at: string | null }
 }
 
 function userRow(id: string, x: DocumentData) {
-  return { safeguarding: safeguardingOf(x), uid: id, name: String(x.name ?? ''), email: String(x.email ?? ''), phone: String(x.phone ?? ''), role: isRole(x.role) ? x.role : null, requested: x.requested === 'team' ? 'team' : 'ra', status: (x.status ?? 'pending') as UserStatus, smsOptIn: x.smsOptIn === true, notifyPrefs: notifyPrefsOf(x.notifyPrefs), createdAt: iso(x.createdAt), archivedAt: iso(x.archivedAt) };
+  return { safeguarding: safeguardingOf(x), researchData: hasResearchAccess(x), uid: id, name: String(x.name ?? ''), email: String(x.email ?? ''), phone: String(x.phone ?? ''), role: isRole(x.role) ? x.role : null, requested: x.requested === 'team' ? 'team' : 'ra', status: (x.status ?? 'pending') as UserStatus, smsOptIn: x.smsOptIn === true, notifyPrefs: notifyPrefsOf(x.notifyPrefs), createdAt: iso(x.createdAt), archivedAt: iso(x.archivedAt) };
 }
 
 /** Each document someone needs, with where it stands today. `withDetails` adds the certificate details (the project manager and the person themselves). */
@@ -610,9 +611,11 @@ export const portalApi = onCall(callOptions, async (request) => {
   const today = ukToday();
   // The linkage registry (linkageStore.ts); mayDo has already checked the role.
   if (action.startsWith('link-')) return linkageAction(db, { uid: me.uid, email: me.email, name: me.name, role: me.role }, action, data);
-  // The issue log (issuesStore.ts); mayDo has checked the role, the store checks each entry.
+  // The research data (researchAccess.ts): named people only, checked there, and every look logged.
+  if (action.startsWith('research-')) return researchAction(db, { uid: me.uid, email: me.email, name: me.name }, action, data);
   // The safeguarding log (sgLogStore.ts): the store checks who holds the log.
   if (action.startsWith('sg-')) return sgAction(db, { uid: me.uid, email: me.email, name: me.name, role: me.role }, action, data, (to, subject, body, html) => send(db, { to, subject, text: body, html }, 'safeguarding-alert', true));
+  // The issue log (issuesStore.ts); mayDo has checked the role, the store checks each entry.
   if (action.startsWith('issue-')) return issueAction(db, { uid: me.uid, email: me.email, name: me.name, role: me.role }, action, data, (to, subject, body, html) => send(db, { to, subject, text: body, html }, 'issue-digest'));
 
   switch (action) {
@@ -1630,9 +1633,21 @@ export const portalApi = onCall(callOptions, async (request) => {
     }
     case 'reject': {
       const uid = idOf(data.uid, 'person');
-      await db.collection('portalUsers').doc(uid).update({ status: 'rejected', role: null, updatedAt: FieldValue.serverTimestamp() });
+      await db.collection('portalUsers').doc(uid).update({ status: 'rejected', role: null, researchData: false, updatedAt: FieldValue.serverTimestamp() });
       await setPortalClaim(uid, null);
       await audit(db, me, 'reject', uid, { note: text(data.note, 300) });
+      return { ok: true };
+    }
+    case 'set-research-access': {
+      // The research data tool, person by person (28 December 2026).
+      const uid = idOf(data.uid, 'person');
+      const on = data.on === true;
+      const ref = db.collection('portalUsers').doc(uid);
+      const snap = await ref.get();
+      if (!snap.exists) throw bad('That person is not in the portal.');
+      if (on && snap.data()!.status !== 'active') throw bad('Their account needs to be active first.');
+      await ref.update({ researchData: on, updatedAt: FieldValue.serverTimestamp() });
+      await audit(db, me, action, uid, { on });
       return { ok: true };
     }
     case 'archive':
@@ -1643,7 +1658,7 @@ export const portalApi = onCall(callOptions, async (request) => {
       const snap = await ref.get();
       if (!snap.exists) throw bad('That person is not in the portal.');
       if (action === 'archive') {
-        await ref.update({ status: 'archived', archivedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+        await ref.update({ status: 'archived', researchData: false, archivedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
         await setPortalClaim(uid, null);
       } else {
         const role = isRole(snap.data()!.role) ? snap.data()!.role : 'ra';

@@ -1,0 +1,60 @@
+name: Is the site working?
+
+# Every 15 minutes: can a new visitor open the pages, start a form and upload a screenshot (consent-app/scripts/live-check.mjs)?
+# When something fails, one GitHub issue is opened and assigned to the repository's owner, who is emailed; it is closed
+# when everything works again. While the issue is open, later failures stay quiet, so an outage is one email, not dozens.
+# GitHub switches scheduled workflows off after 60 days without a commit, and emails first: press "Enable" if that happens.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: site-down
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: consent-app
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - id: live
+        run: node consent-app/scripts/live-check.mjs
+
+      - name: Open an issue, once, when something fails
+        if: ${{ always() && steps.live.outputs.ok != 'yes' }}
+        env:
+          PROBLEMS: ${{ steps.live.outputs.problems }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$(gh issue list --label "$LABEL" --state open --json number --jq '.[].number')" ]; then
+            echo "::warning::Still failing; the issue is already open."
+            exit 0
+          fi
+          gh label create "$LABEL" --color B60205 --description "Opened and closed by the 15-minute site check" 2>/dev/null || true
+          printf 'The 15-minute check of myphonemybrain.com found:\n\n%s\n\nThe run: %s\n\nThis closes itself when everything works again. What to look at first is in consent-app/docs/monitoring.md.\n' "${PROBLEMS:-- The check itself could not run.}" "$RUN" > body.md
+          gh issue create --title "The website is not working for new visitors" --label "$LABEL" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file body.md
+          exit 1
+
+      - name: Close the issue when all is well
+        if: ${{ steps.live.outputs.ok == 'yes' }}
+        run: |
+          for n in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Every check passes again."
+          done

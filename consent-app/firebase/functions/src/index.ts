@@ -33,6 +33,7 @@ export { schoolDbs } from './schoolDbs.js';
 export { purgeUsage, usage } from './usage.js';
 export { findAddresses } from './address.js';
 export { familyReminders } from './familyReminders.js';
+export { healthWatch } from './healthWatch.js';
 
 initializeApp();
 

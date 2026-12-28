@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Callout } from '../../components/ui/Callout';
 import { messageOf, when } from '../api';
-import type { Staff } from '../StaffApp';
 
 export type ResearchStudy = 'schools' | 'break';
 
@@ -113,7 +112,10 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ResearchData({ staff, study }: { staff: Staff; study: ResearchStudy }) {
+type Ask = <T>(action: string, data?: Record<string, unknown>) => Promise<T>;
+
+/** In the staff portal, for the people the project manager has named (firebase/functions/src/researchAccess.ts). */
+export function ResearchData({ ask, study }: { ask: Ask; study: ResearchStudy }) {
   const [catalog, setCatalog] = useState<ParticipantGroup[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
@@ -172,7 +174,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     setLoadingCatalog(true);
     setCatalogError(null);
     try {
-      const res = await staff.ask<CatalogResponse>('research-catalog', { study });
+      const res = await ask<CatalogResponse>('research-catalog', { study });
       setCatalog(res.participants);
       if (res.participants.length > 0) {
         const firstP = res.participants[0]!;
@@ -201,7 +203,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     } finally {
       setLoadingCatalog(false);
     }
-  }, [staff, study]);
+  }, [ask, study]);
 
   useEffect(() => {
     setCatalog(null);
@@ -259,7 +261,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
       setDetailError(null);
       setSaveBanner(null);
       try {
-        const res = await staff.ask<ScreenshotDetail>('research-screenshot', {
+        const res = await ask<ScreenshotDetail>('research-screenshot', {
           study,
           participantId,
           sessionId,
@@ -287,7 +289,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         setLoadingDetail(false);
       }
     },
-    [staff, study],
+    [ask, study],
   );
 
   useEffect(() => {
@@ -305,7 +307,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         const cached = thumbUrls[shot.filename];
         if (cached && cached.expiresAt > Date.now() + 30_000) continue;
         try {
-          const res = await staff.ask<ScreenshotDetail>('research-screenshot', {
+          const res = await ask<ScreenshotDetail>('research-screenshot', {
             study,
             participantId: shot.participantId,
             sessionId: shot.sessionId,
@@ -331,7 +333,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     return () => {
       cancelled = true;
     };
-  }, [sessionScreenshots, staff, study, thumbUrls]);
+  }, [sessionScreenshots, ask, study, thumbUrls]);
 
   const confirmNavigationIfDirty = (): boolean => {
     if (!dirty) return true;
@@ -404,7 +406,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
     setDetailError(null);
     setSaveBanner(null);
     try {
-      const res = await staff.ask<{ ok: boolean; updatedAtIso: string; fields: ResearchFieldEntry[]; notes: string }>(
+      const res = await ask<{ ok: boolean; updatedAtIso: string; fields: ResearchFieldEntry[]; notes: string }>(
         'research-save',
         {
           study,
@@ -487,7 +489,7 @@ export function ResearchData({ staff, study }: { staff: Staff; study: ResearchSt
         payload.participantIds = customExportIds;
       }
 
-      const res = await staff.ask<ExportResponse>('research-export', payload);
+      const res = await ask<ExportResponse>('research-export', payload);
       const stamp = new Date().toISOString().slice(0, 10);
       const scopeSlug =
         exportScope === 'participant' && selectedParticipantId
