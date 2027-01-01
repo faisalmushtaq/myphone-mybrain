@@ -67,6 +67,10 @@ export function LabCheckIn() {
       dispatch({ type: "checkin-answer", questionId: "week", value: String(number) });
   }, [number, answers.week, state.checkIn.checkInId, labCheckInForm, dispatch]);
 
+  /** An answer, or a screenshot, takes away its own message at once; the others stay until they are dealt with. */
+  const settled = (field: string) =>
+    setErrors((prev) => prev.filter((e) => e.field !== field));
+
   const validate = (): FieldError[] => {
     const found: FieldError[] = [];
     for (const q of labCheckInForm.questions) {
@@ -246,14 +250,15 @@ export function LabCheckIn() {
                 legend={q.text}
                 hint={q.hint}
                 value={answers[q.id] ?? null}
-                onChange={(v) =>
-                  !answered &&
+                onChange={(v) => {
+                  if (answered) return;
+                  settled(`lab-q-${q.id}-${q.options[0].value}`);
                   dispatch({
                     type: "checkin-answer",
                     questionId: q.id,
                     value: v,
-                  })
-                }
+                  });
+                }}
                 options={q.options}
                 error={errs[`lab-q-${q.id}-${q.options[0].value}`]}
               />
@@ -297,7 +302,7 @@ export function LabCheckIn() {
           Settings, Digital Wellbeing) for the past week. The weekly chart and
           the list of apps are the most useful.
         </p>
-        <ShotPicker busy={busy || sending} onAdded={() => setErrors([])} />
+        <ShotPicker busy={busy || sending} onAdded={() => settled("lab-files")} />
       </section>
       <p className="mpmb-hint">
         Sent to the study’s secure storage at the University of Leeds, labelled

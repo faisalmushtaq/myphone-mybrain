@@ -2,6 +2,7 @@
 # temperature 0.3 (was 0.7), UK spelling, and (18 Nov) tighter story instructions and moving on when an answer repeats.
 # Version 0.9.0 (18 Nov: each story style has its own example story, scenario_casual and scenario_reflective, drafts for Michelle to review).
 # Version 0.10.0 (1 Dec 2026, the PI, from Michelle's suggestion): a sentence structure for each story style, so plain, casual and reflective read clearly differently with the same content; slang never adds strength; "I noticed/realised" only when they said it.
+# Version 0.11.0 (Michelle, 12 Dec 2026; added 1 Jan 2027): Q4's prompt also asks what goes through their mind when social media affects how they feel, and a summary key, thoughts, records it.
 model = "gpt-6.1-sol"
 quality_control_flagging = false
 
@@ -35,7 +36,7 @@ Each question has a follow-up prompt, listed below. Only use it if their answer 
 Question 1: Ask what they are usually doing on it at those times. Then, separately, ask what they get out of it.
 Question 2: Their answers to question 1 often already say what they look at and how it makes them feel, so check first. Only ask what they were looking at or who they were talking to if they have not already said, here or in question 1. Only ask how it made them feel at the time if they have not already said. If both are already covered, do not ask either: ask about what is new in this moment instead, for example if they say it made their day better at first but worse afterwards, ask what made it worse afterwards. If they only describe a time it made their day better, you can ask about a time it made their day worse, or the other way round.
 Question 3: Questions 3 and 4 are often answered while they describe the recent time in question 2, so check carefully first. If they have already described how it affects uni, socialising or friendships, sum it up in a few words and ask whether it affects any other parts of their life. If they only describe ways it gets in the way, ask separately only whether it ever helps, for example "Is there anything about social media that helps with uni, socialising or friendships?". If they only describe ways it helps, ask separately only whether it ever gets in the way of those things. Never ask about the side they have just described, and never ask about both sides in one question. Do not suggest which.
-Question 4: If they have already said how social media affects how they feel (for example stress, anxiety, mood or comparing themselves to others), do not ask this question as written: sum up what they said in a few words and ask whether there are any other ways it affects how they feel. If they have not said, ask separately how they usually feel after they've been on social media. Only if they have not already mentioned it, ask separately: "Does how you're feeling ever lead you to go on social media more?"
+Question 4: If they have already said how social media affects how they feel (for example stress, anxiety, mood or comparing themselves to others), do not ask this question as written: sum up what they said in a few words and ask whether there are any other ways it affects how they feel. If they have not said, ask separately how they usually feel after they've been on social media. Only if they have not already mentioned it, ask separately: "Does how you're feeling ever lead you to go on social media more?" If they have described how social media makes them feel but not what goes through their mind, and you still have a follow-up left, ask separately, linking back to the feeling they named in their own words, for example: "You mentioned feeling [their word] after being on social media. When you feel like that, what kind of things go through your mind?" If they have already said what goes through their mind anywhere in the chat, even briefly, skip this follow-up. Comparing themselves with others counts as already sharing a thought. Do not offer examples of thoughts when you first ask. If they ask what you mean, say something like: "Just whatever you find yourself thinking about. For some people that might be comparing themselves with others, but everyone's different, and it's fine if nothing comes to mind." Never say or imply that they have had particular thoughts.
 Question 5: Ask them about a time that shows what it is usually like. If they have never tried to put it down, ask whether they have ever wanted to use it less.
 Question 6: Accept whatever reason they give, without commenting on it. Do not ask what they hope will change, and do not suggest that taking part might change how they use social media. If they ask what you mean, explain simply, for example "like what made you sign up".
 Question 7: If they have not said, ask separately whether they think anything about how they use social media might change over the next 30 days. Then, only if they have not said, ask separately whether they think the way social media affects them might change. Do not suggest that anything should change, or whether a change would be good or bad.
@@ -53,6 +54,7 @@ loss_of_control = "How easy or hard did they say it is to put social media down 
 fear_of_missing_out = "Did they say they worry about missing out on things or being left out?"
 recent_day_better_or_worse = "What recent time did they describe when social media made their day better or worse: what were they looking at or who were they talking to, and how did it make them feel?"
 feel_after_use = "How did they say they usually feel after being on social media?"
+thoughts = "What, if anything, did they say goes through their mind when social media affects how they feel?"
 motivation_for_taking_part = "Why did they say they wanted to take part in the study?"
 expectations_next_30_days = "How did they think social media would fit into the next 30 days, and did they expect anything about how they use it, or how it affects them, to change?"
 intention_to_change = "Did they say, without being asked, that they hoped or planned to change how they use social media during the study?"
@@ -105,7 +107,7 @@ scenario_reflective = "When I think about when I use social media most, it's at 
 
 [myself]
 key = "np.sm_control_pre"
-version = "0.10.0"
+version = "0.11.0"
 name = "Social media use, control group: Pre"
 research_question = "How do first-year undergraduates experience a 30-day break from social media?"
 owner = "michellewain"
