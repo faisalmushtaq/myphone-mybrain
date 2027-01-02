@@ -3,6 +3,7 @@
 # Version 0.9.0 (18 Nov: each story style has its own example story, scenario_casual and scenario_reflective, drafts for Michelle to review).
 # Version 0.10.0 (1 Dec 2026, the PI, from Michelle's suggestion): a sentence structure for each story style, so plain, casual and reflective read clearly differently with the same content; slang never adds strength; "I noticed/realised" only when they said it.
 # Version 0.11.0 (Michelle, 12 Dec 2026; added 1 Jan 2027): Q2's prompt asks what went through their mind when they felt the way they described, instead of whether their thoughts have changed.
+# Version 0.12.0 (2 Jan 2027, the PI): the summary key thoughts records what 0.11.0 asks.
 model = "gpt-6.1-sol"
 quality_control_flagging = false
 
@@ -51,7 +52,7 @@ mood_and_anxiety = "How did they describe their mood, worry or anxiety over the 
 sleep = "What did they say about their sleep, and any change?"
 concentration = "What did they say about how well they can concentrate, and any change?"
 self_image = "Did they describe any change in how they feel about themselves?"
-thoughts = "Did they describe any change in what goes through their mind, such as how they think about themselves, other people or social media?"
+thoughts = "What, if anything, did they say went through their mind when they felt the way they described, and did they describe any change in this?"
 physical_feelings = "Did they describe anything physical this month, such as changes in sleep, energy, restlessness or other bodily feelings?"
 fit_with_rest_of_life = "How did they say social media affected other parts of life over the month, such as uni, work, friendships and sleep: helping, getting in the way, or both?"
 connection_and_fomo = "How did they describe feeling connected to people, or missing out, over the month?"
@@ -114,7 +115,7 @@ scenario_reflective = "Thinking about this month, social media mostly gave me fu
 
 [myself]
 key = "np.sm_control_post"
-version = "0.11.0"
+version = "0.12.0"
 name = "Social media use, control group: 30-day follow-up"
 research_question = "How do first-year undergraduates experience a 30-day break from social media?"
 owner = "michellewain"
